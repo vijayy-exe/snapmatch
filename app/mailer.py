@@ -14,6 +14,8 @@ import uuid
 from datetime import datetime, timezone
 from email.message import EmailMessage
 
+from sqlalchemy.orm import Session
+
 from . import links
 from .config import settings
 from .db import MailCounter, SessionLocal
@@ -29,18 +31,43 @@ def _today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
-def _check_and_record_send() -> None:
-    """Raise MailCapReached if today's cap is used up, otherwise count this send."""
+def _record_send(db: Session, today: str) -> None:
+    counter = db.get(MailCounter, today)
+    if counter and counter.sent >= settings.mail_daily_cap:
+        raise MailCapReached(f"Daily email cap of {settings.mail_daily_cap} reached")
+    if not counter:
+        counter = MailCounter(day=today, sent=0)
+        db.add(counter)
+    counter.sent += 1
+
+
+def _check_and_record_send(db: Session | None) -> None:
+    """Raise MailCapReached if today's cap is used up, otherwise count this send.
+
+    Reuses the caller's own session when given one (guest_submit, notify_guests),
+    instead of opening a second connection -- opening a separate one here deadlocks
+    against the caller's own still-open write transaction (self-inflicted "database is
+    locked", since SQLite allows only one writer at a time). With no session given (the
+    CLI's test-email, with nothing else in flight), it manages a short-lived one itself.
+    """
     today = _today()
-    with SessionLocal() as db:
-        counter = db.get(MailCounter, today)
-        if counter and counter.sent >= settings.mail_daily_cap:
-            raise MailCapReached(f"Daily email cap of {settings.mail_daily_cap} reached")
-        if not counter:
-            counter = MailCounter(day=today, sent=0)
-            db.add(counter)
-        counter.sent += 1
-        db.commit()
+    if db is not None:
+        _record_send(db, today)
+        db.flush()
+        return
+    with SessionLocal() as local_db:
+        _record_send(local_db, today)
+        local_db.commit()
+
+
+def _ssl_context() -> ssl.SSLContext:
+    # Some Python.org builds on macOS ship with no trusted CA bundle wired up (same issue
+    # worked around in scripts/fetch_models.py). Fall back to certifi's bundle if present.
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
 
 
 def _send_via_smtp(msg: EmailMessage) -> None:
@@ -50,7 +77,7 @@ def _send_via_smtp(msg: EmailMessage) -> None:
             time.sleep(delay)
         try:
             with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as smtp:
-                smtp.starttls(context=ssl.create_default_context())
+                smtp.starttls(context=_ssl_context())
                 if settings.smtp_user:
                     smtp.login(settings.smtp_user, settings.smtp_password)
                 smtp.send_message(msg)
@@ -60,7 +87,7 @@ def _send_via_smtp(msg: EmailMessage) -> None:
     raise last_exc  # type: ignore[misc]
 
 
-def send_mail(to: str, subject: str, text: str, html: str | None = None) -> None:
+def send_mail(to: str, subject: str, text: str, html: str | None = None, *, db: Session | None = None) -> None:
     msg = EmailMessage()
     msg["From"] = settings.mail_from
     msg["To"] = to
@@ -73,7 +100,7 @@ def send_mail(to: str, subject: str, text: str, html: str | None = None) -> None
         name = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}.eml"
         (settings.outbox_dir / name).write_bytes(bytes(msg))
         return
-    _check_and_record_send()
+    _check_and_record_send(db)
     _send_via_smtp(msg)
 
 
@@ -81,7 +108,7 @@ def gallery_url(token: str) -> str:
     return links.gallery_link(token)
 
 
-def send_confirm(to: str, event_name: str, token: str, found: int) -> None:
+def send_confirm(to: str, event_name: str, token: str, found: int, *, db: Session | None = None) -> None:
     url = gallery_url(token)
     found_line = (f"We already found {found} photo{'s' if found != 1 else ''} of you."
                   if found else "We have not found you in any photos yet. We will email you as soon as we do.")
@@ -94,12 +121,12 @@ def send_confirm(to: str, event_name: str, token: str, found: int) -> None:
             f'text-decoration:none">Open my photos</a></p>'
             "<p style='color:#666;font-size:13px'>Only people with this link can see your gallery. "
             "You can delete your data from the gallery page at any time. If you did not ask for this, ignore this email.</p>")
-    send_mail(to, f"Your photos from {event_name}", text, html)
+    send_mail(to, f"Your photos from {event_name}", text, html, db=db)
 
 
-def send_new_photos(to: str, event_name: str, token: str, count: int) -> None:
+def send_new_photos(to: str, event_name: str, token: str, count: int, *, db: Session | None = None) -> None:
     url = gallery_url(token)
     text = f"Hi,\n\n{count} new photo{'s' if count != 1 else ''} of you from {event_name} just arrived.\n\n{url}\n"
     html = (f"<p>Hi,</p><p>{count} new photo{'s' if count != 1 else ''} of you from <b>{event_name}</b> just arrived.</p>"
             f'<p><a href="{url}">See them here</a></p>')
-    send_mail(to, f"New photos from {event_name}", text, html)
+    send_mail(to, f"New photos from {event_name}", text, html, db=db)

@@ -403,7 +403,7 @@ async def guest_submit(code: str, request: Request, email: str = Form(...), self
     db.flush()
     # Everything found so far is covered by the confirmation email
     try:
-        mailer.send_confirm(email, event.name, guest.token, found)
+        mailer.send_confirm(email, event.name, guest.token, found, db=db)
     except mailer.MailCapReached:
         # Rare (needs SNAP_MAIL_DAILY_CAP signups in one UTC day): the guest's matches are
         # saved, but with no email sent they have no way to get their link until they retry

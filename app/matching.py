@@ -131,7 +131,7 @@ def notify_guests(db: Session) -> int:
         if g.last_notified_at and now - g.last_notified_at < window:
             continue
         try:
-            mailer.send_new_photos(g.email, g.event.name, g.token, len(fresh))
+            mailer.send_new_photos(g.email, g.event.name, g.token, len(fresh), db=db)
         except mailer.MailCapReached:
             log.warning("daily mail cap reached, leaving remaining notifications queued")
             break

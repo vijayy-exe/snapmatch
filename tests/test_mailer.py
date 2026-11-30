@@ -5,8 +5,11 @@ import smtplib
 
 import pytest
 
-from app import mailer
+from app import mailer, matching
 from app.config import settings
+from app.db import MailCounter
+
+from .conftest import FIXTURES, add_photo, make_event, make_photographer
 
 
 @pytest.fixture()
@@ -83,3 +86,30 @@ def test_gives_up_after_all_retries(monkeypatch):
     monkeypatch.setattr(mailer.smtplib, "SMTP", AlwaysFails)
     with pytest.raises(OSError):
         mailer._send_via_smtp(mailer.EmailMessage())
+
+
+def test_guest_submit_does_not_deadlock_with_real_smtp_enabled(db, client, fake_smtp_host, monkeypatch):
+    """Regression test: with SNAP_SMTP_HOST set, guest_submit's own db session still has an
+    open write transaction (the new guest + their matches) when mailer.send_confirm runs the
+    daily-cap check. That check used to open a second SessionLocal() of its own, which
+    deadlocks against the first, still-open transaction -- SQLite allows only one writer --
+    surfacing as a 500 "database is locked" error instead of 200. See mailer._check_and_record_send.
+    """
+    sent = []
+    monkeypatch.setattr(mailer, "_send_via_smtp", lambda msg: sent.append(msg))
+    monkeypatch.setattr(mailer, "_today", lambda: "2026-02-02")  # a day no other test has used up
+    monkeypatch.setattr(settings, "mail_daily_cap", 1000)
+
+    owner = make_photographer(db, "deadlock-owner@test.com")
+    event = make_event(db, owner)
+    add_photo(db, event, "obama.jpg")
+    matching.process_pending(db)
+
+    with open(FIXTURES / "obama2.jpg", "rb") as f:
+        resp = client.post(f"/e/{event.code}", files={"selfie": ("s.jpg", f, "image/jpeg")},
+                           data={"email": "deadlock-guest@test.com", "consent": "on", "adult": "on"})
+
+    assert resp.status_code == 200
+    assert len(sent) == 1
+    db.expunge_all()
+    assert db.get(MailCounter, mailer._today()).sent >= 1
