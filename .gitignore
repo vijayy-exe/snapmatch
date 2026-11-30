@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+models/
+data/
+bench/data/
+bench/results/
+screenshots/
+tests/fixtures/
+.env
+.DS_Store

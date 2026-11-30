@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card narrow">
+  <h1>Log in</h1>
+  <form method="post" action="/login">
+    <label>Dashboard password<input name="password" type="password" required></label>
+    <button class="btn">Log in</button>
+  </form>
+</div>
+{% endblock %}

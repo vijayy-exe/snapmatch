@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Your photos from {{ event.name }}{% endblock %}
+{% block mainclass %}wrap wide{% endblock %}
+{% block content %}
+<h1>Your photos</h1>
+<p class="lead">{{ event.name }}</p>
+{% if photos %}
+  <p><a class="btn" href="/g/{{ guest.token }}/download.zip">Download all ({{ photos|length }})</a></p>
+  <div class="gallery">
+  {% for p in photos %}
+    <figure>
+      <a href="/g/{{ guest.token }}/p/{{ p.id }}/web" target="_blank"><img loading="lazy" src="/g/{{ guest.token }}/p/{{ p.id }}/thumb" alt="Photo {{ loop.index }}"></a>
+      <figcaption>
+        <a href="/g/{{ guest.token }}/p/{{ p.id }}/original">Download</a>
+        <form method="post" action="/g/{{ guest.token }}/hide/{{ p.id }}" class="inline"><button class="link">Not me</button></form>
+      </figcaption>
+    </figure>
+  {% endfor %}
+  </div>
+{% else %}
+  <div class="card"><p>No photos of you yet. The photographer may still be uploading. We will email you when we find you.</p></div>
+{% endif %}
+<div class="card muted small">
+  <p>This page is private to you. Anyone with this link can see these photos, so share it carefully.</p>
+  <form method="post" action="/g/{{ guest.token }}/delete" onsubmit="return confirm('Delete your email and face data? You will stop getting photos from this event.')">
+    <button class="btn danger">Delete my data</button>
+  </form>
+</div>
+{% endblock %}

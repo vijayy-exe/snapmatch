@@ -1,0 +1,127 @@
+# Status (T0 audit, 30 Nov 2026; updated after T1)
+
+## T1 (Foundations) -- done, 30 Nov 2026
+Two FastAPI apps (`app/guest/app.py`, `app/admin/app.py`), each with its own lifespan
+and static mount; `python -m app.run` starts both plus the matching worker and prints
+both URLs. Verified live: guest app on one port, admin on another, each 404s on the
+other's routes (also covered by `tests/test_two_listeners.py`).
+
+Photographer signup/login replaced by one `Organiser` row (`app/auth.py`,
+`app/db.py`), with setup/login templates. SQLite WAL mode is on
+(`app/db.py::_set_sqlite_wal`). Data dir defaults to the OS-specific location
+(`app/config.py::_default_data_dir`), overridable by `SNAP_DATA_DIR`.
+
+Data model changes from docs/11 are in, via two Alembic migrations
+(`migrations/versions/`): a baseline matching the old v1 draft schema, then the actual
+v2 changes (organiser table, `events.code` -> `events.public_id`, event status and
+branding/delivery fields, nullable `guests.email` with the per-event unique rule
+dropped, `last_seen_at`/`email_opt_in`, `photos.seq`/`source`/`sha1`, `matches.seq`,
+a `settings` table). Tested against a database seeded with real old-schema rows
+(`tests/test_migrations.py`): the organiser is created from the first photographer,
+`code` becomes `public_id` with its value intact, and the `photographers` table is
+gone afterward.
+
+Both privacy issues flagged in the T0 audit are fixed now rather than carried
+forward: the dashboard's guest table shows "email given: yes/no" instead of the
+address (`app/templates/event.html`), and `Guest.email` is schema-nullable (the
+guest form itself still asks for it today -- the full optional-email flow on
+G4/G8 is T4/T9's job, not T1's).
+
+**Deliberately not done in T1** (later tasks, not regressions): guest token still
+lives in the URL path, not the fragment (T4/T5); selfie still takes the largest
+face instead of rejecting multiple faces (T2); no process pool yet (T2); no
+design system, i18n, or htmx (T3); image sizes are still 2048/480 not 1600/400
+(T5); no relay, tunnel manager, or packaging (T8/T12+); no benchmarks (T7).
+
+---
+
+# Status (T0 audit, 30 Nov 2026)
+
+`app/` here is the **original v1 draft** copied in before any build work — the same
+untested scaffold described in `docs/archive/BUILD_PLAN_v1.md`, not the built and
+tested MVP that now lives one directory up (`../app/`, 26+ passing tests, deployed
+behind a Cloudflare tunnel with a GitHub Pages stable link). None of this v2
+architecture (two listeners, process pool, relay, polling gallery, design system,
+i18n, packaging) exists yet. Below is every feature in docs 13 and 14, with status
+against what's actually in this folder today.
+
+Legend: **missing** = nothing here; **partial** = the idea exists in v1 form but not
+built to the v2 spec; **done** = matches the v2 spec as written.
+
+## Guest flow (doc 13)
+
+| Screen | Status | Notes / file |
+|--------|--------|--------------|
+| G1 Welcome | partial | `app/templates/guest_form.html` exists but is v1's plain form: no cover photo/accent/branding, no language toggle component (v1's `guest_form.html` had an inline Tamil toggle in the MVP, not here), no "returning guest" skip, no event-closed/not-found/offline states as specced |
+| G2 Selfie | partial | v1 takes the **largest** face and silently accepts it; v2 requires **reject on multiple faces**, min face height, blur check, and the four specific error copy strings — none of that logic exists |
+| G3 Finding you | missing | No progress UI; v1 just redirects to a "check your email" page after a synchronous match |
+| G4 Save your link | missing | No bottom sheet, no WhatsApp/copy/add-to-home-screen, no fragment-token scheme |
+| G5 Gallery | partial | `app/templates/gallery.html` (v1) shows matched photos, but: no tabs by source, no live polling/feed cursor, no "N new photos" pill, no processing-backlog banner, no offline banner, token is a path param not a URL fragment |
+| G6 Photo viewer | missing | v1 has no full-screen viewer at all (plain `<img>` links) |
+| G7 Download all | partial | v1 has a simple zip download route, no size-choice sheet, no streaming-with-progress, no iPhone Files-app note |
+| G8 Settings and privacy | partial | v1 has "Delete my data"; no "Reset my link", no Not-me restore list, no email opt-in toggle |
+| G9 Add your photos | missing | doc 09 guest uploads were never built here (they exist in the MVP one directory up, not in this copy) |
+| Relay pages | missing | No relay exists yet in this repo |
+
+## Organiser flow (doc 13)
+
+| Screen | Status | Notes / file |
+|--------|--------|--------------|
+| O1 First run | missing | v1 uses email+password signup (`app/main.py` `/signup`), not a local organiser profile |
+| O2 Events home | partial | `app/templates/dashboard.html` lists events with basic counts; no status badges, no link health dot, no CPU/queue meter |
+| O3 Create/edit event | missing | v1's create-event form is name + date only; no branding, no accent picker, no live preview, no matching-strictness slider UI (the column exists on Event, no UI) |
+| O4 Event dashboard | partial | `app/templates/event.html` has a QR, stats, and an upload form; no processing rate/ETA, no activity feed, no draft/live/closed states |
+| O5 Photos | partial | Browser upload exists (batched, with progress — this detail actually matches v1's build, see note below); no folder import, no watch-folder, no filters/bulk actions |
+| O6 Guests | partial | A guest table exists but **shows raw emails** — v2 requires never showing the address, only "email given: yes/no" |
+| O7 Guest photos | missing | Depends on G9/doc 09, not built here |
+| O8 Share kit | partial | `app/templates/poster.html` has an A4 poster only; no A6 table cards, no WhatsApp message text |
+| O9 Settings | missing | No SMTP settings UI, no network mode toggle, no storage/backup UI |
+| O10 System health | missing | Nothing |
+
+## Guest delivery (doc 14)
+
+| Feature | Status | Notes |
+|---------|--------|-------|
+| Selfie API returns `{token, matches_count}` | partial | v1's `/e/<code>` POST does the match synchronously and sends an **email** instead of returning JSON for an in-app gallery |
+| Token in URL fragment | missing | v1 puts the token in the path (`/g/<token>`), visible to any relay/proxy — the opposite of the v2 privacy rule |
+| Feed API with `seq` cursor + ETag 304 | missing | No `seq` column on Photo/Match, no feed endpoint |
+| Signed image URLs (HMAC, per guest, per day) | missing | v1's photo routes check Match ownership in the database per request — functionally similar access control, but no signed-URL scheme, no `Cache-Control`/`Referrer-Policy` headers |
+| Live polling | missing | No JS polling; v1 is pure page reloads |
+| Image sizes (thumb 400 / web 1600 / original) | partial | v1 has `thumb`/`web`/`original` but web is 2048px not 1600, and thumb is 480px not 400 — close but not to spec |
+| Zip downloads (streamed, size choice) | partial | v1 streams a ZIP_STORED zip already (one size at a time, no "max 2 building at once" limit, no size choice) |
+| Email as optional extra | partial | v1's email is **mandatory** (the only delivery mechanism), not an opt-in extra alongside in-app delivery; no daily-cap-and-queue UI, no "stop emails" link (daily cap counter and retry/backoff **do** exist in the MVP one directory up, not here) |
+| Matching rules: reject multi-face, min size, blur | missing | v1 takes the largest face unconditionally, no size/blur checks |
+| Guest matched against all faces at once; new photos matched against all guests | done | This part of v1's `matching.py` already does this (`match_guest`/`match_photo`), and the logic is sound — likely portable with light changes |
+
+## Architecture rules (doc 11) vs what exists
+
+| Rule | Status |
+|------|--------|
+| Two listeners (guest/admin split) | missing — one FastAPI app, one port |
+| Face work in a process pool | missing — synchronous in the request handler (selfie) or a single background thread (indexing) |
+| Database as queue | partial — `Photo.status` pending/done/failed already works this way in v1; portable |
+| SQLite WAL mode | missing in this copy (the MVP one directory up already does this; easy to port) |
+| Vendored guest-facing assets (offline-capable) | missing — no static assets beyond v1's plain CSS, nothing vendored |
+| No Node build step, htmx for dashboard | missing — no htmx, no JS modules beyond v1's small inline scripts |
+| Data folder per OS user | missing — `SNAP_DATA_DIR` defaults to a path under the repo, not the OS user data dir |
+
+## Bugs / risks seen in this code specifically (not design feedback, just reading it)
+
+1. **Guest token in the URL path, not the fragment** (`/g/<token>`) is a real privacy regression relative to the v2 plan's own stated reason for fragments (doc 14: "the relay only ever sees the event id, never a guest's key"). If T8's relay is built against this code unchanged, tokens would leak into relay request logs — the opposite of the documented guarantee. This has to be fixed as part of T1/T4, not bolted on later.
+2. **Guest emails are shown in plaintext in the organiser's guest list** (`app/templates/event.html` equivalent in this draft) — doc 17 rule 7 explicitly forbids this. Needs fixing when O6 is rebuilt.
+3. **Guest signup requires an email today**; v2 makes email nullable and optional. The unique constraint is currently `(event_id, email)` — dropping the requirement needs a schema and uniqueness-rule change (already flagged in doc 11's data model table).
+4. **Selfie takes the "largest face"** silently when more than one face is found. v2 deliberately reverses this ("reject rather than guess") — this is a one-line-looking change in `faces.py`/`main.py` that is actually a behavior change guests will notice, worth calling out explicitly in T2's tests.
+5. **No benchmarking, no measured capacity** — every number in doc 16 is "TBD". T7 can't be skipped or estimated from vibes; nothing here has been load tested at all.
+6. **No WAL mode / single connection discipline** has not been set up in this copy, so the same "database is locked" class of bug that was found and fixed in the MVP (two sessions racing on a write) could easily be reintroduced here if ported code isn't carried over carefully. Worth deliberately checking for this during T1/T2, not just hoping it doesn't recur.
+7. **No tests at all exist in this folder** (`tests/` doesn't exist). Everything in the "done" row above is "done" only in the sense that the code runs; none of it has regression coverage here.
+
+## Proposed change to task order
+
+None. T1 (Foundations) is correctly next — nothing downstream can start until the
+two-listener split, data model changes, and Alembic migration exist. No task in
+T1–T11 is already satisfied by what's in this folder.
+
+One sequencing note: since token-in-fragment (risk 1) and no-raw-emails (risk 2) are
+both *privacy* regressions relative to v1's own doc 04 rules as well as v2's, it's
+worth fixing the data model (`email` nullable, drop the display of it) in T1 itself
+rather than carrying it through T1–T3 and fixing it later in T6.

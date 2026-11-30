@@ -1,0 +1,62 @@
+"""Settings read from environment variables. See .env.example."""
+import os
+import sys
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _default_data_dir() -> Path:
+    """Data folder per OS user (docs/11 architecture rule 7), so an installed app keeps
+    its data outside the app bundle/repo. One subfolder per event lives under photos/."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "SnapMatch"
+    if sys.platform.startswith("win"):
+        appdata = os.environ.get("APPDATA", str(Path.home()))
+        return Path(appdata) / "SnapMatch"
+    return Path.home() / ".local" / "share" / "snapmatch"
+
+
+def _env(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+class Settings:
+    def __init__(self) -> None:
+        self.data_dir = Path(_env("SNAP_DATA_DIR", str(_default_data_dir())))
+        self.models_dir = Path(_env("SNAP_MODELS_DIR", str(BASE_DIR / "models")))
+        self.database_url = _env("SNAP_DATABASE_URL", f"sqlite:///{self.data_dir / 'snapmatch.db'}")
+        self.secret_key = _env("SNAP_SECRET_KEY", "dev-only-change-me")
+        self.base_url = _env("SNAP_BASE_URL", "http://localhost:8000").rstrip("/")
+        # Two listeners in one process (docs/11 architecture rule 1). Admin always binds to
+        # 127.0.0.1 -- not configurable -- since it must never be reachable through a tunnel.
+        # The guest app binds to SNAP_GUEST_HOST, which LAN mode sets to 0.0.0.0.
+        self.guest_host = _env("SNAP_GUEST_HOST", "127.0.0.1")
+        self.guest_port = int(_env("SNAP_GUEST_PORT", "8000"))
+        self.admin_port = int(_env("SNAP_ADMIN_PORT", "8001"))
+        # Face matching
+        self.match_threshold = float(_env("SNAP_MATCH_THRESHOLD", "0.55"))
+        self.max_detect_side = int(_env("SNAP_MAX_DETECT_SIDE", "2000"))
+        self.detect_upsample = int(_env("SNAP_DETECT_UPSAMPLE", "1"))
+        # Email: if SMTP host is empty, emails are written to data/outbox as .eml files
+        self.smtp_host = _env("SNAP_SMTP_HOST", "")
+        self.smtp_port = int(_env("SNAP_SMTP_PORT", "587"))
+        self.smtp_user = _env("SNAP_SMTP_USER", "")
+        self.smtp_password = _env("SNAP_SMTP_PASSWORD", "")
+        self.mail_from = _env("SNAP_MAIL_FROM", "SnapMatch <photos@example.com>")
+        # Worker
+        self.start_worker = _env("SNAP_START_WORKER", "1") == "1"
+        self.worker_interval = float(_env("SNAP_WORKER_INTERVAL", "2"))
+        self.notify_debounce_seconds = int(_env("SNAP_NOTIFY_DEBOUNCE", "600"))
+        self.default_retention_days = int(_env("SNAP_RETENTION_DAYS", "30"))
+
+    @property
+    def photos_dir(self) -> Path:
+        return self.data_dir / "photos"
+
+    @property
+    def outbox_dir(self) -> Path:
+        return self.data_dir / "outbox"
+
+
+settings = Settings()

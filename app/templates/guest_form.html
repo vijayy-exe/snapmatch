@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Your photos from {{ event.name }}{% endblock %}
+{% block content %}
+<div class="card narrow">
+  <h1>Get your photos</h1>
+  <p class="lead">{{ event.name }}</p>
+  {% if not event.guests_open %}
+    <p class="alert">The photographer has closed photo requests for this event.</p>
+  {% else %}
+  <form method="post" enctype="multipart/form-data" id="guestform">
+    <label class="selfie">
+      <input type="file" name="selfie" accept="image/*" capture="user" required id="selfie">
+      <img id="preview" alt="" hidden>
+      <span id="selfietext">Tap to take a selfie</span>
+    </label>
+    <p class="small muted">Face the camera, good light, no sunglasses. Only your face is used to find you.</p>
+    <label>Email<input name="email" type="email" required value="{{ email or '' }}" autocomplete="email"></label>
+    <div class="notice small">
+      We turn your selfie into a face pattern to find you in this event's photos. <b>We do not keep the selfie.</b>
+      Your face pattern and email are deleted when the event photos are removed (after {{ event.retention_days }} days)
+      or whenever you choose "Delete my data". <a href="/privacy" target="_blank">Full privacy notice</a>.
+    </div>
+    <label class="check"><input type="checkbox" name="consent"> I agree to my face being used to find my photos from this event.</label>
+    <label class="check"><input type="checkbox" name="adult"> I am 18 or older.</label>
+    <button class="btn wide" id="go">Find my photos</button>
+  </form>
+  {% endif %}
+</div>
+<script>
+const f=document.getElementById('selfie'),pv=document.getElementById('preview'),t=document.getElementById('selfietext');
+if(f){f.addEventListener('change',()=>{const x=f.files[0];if(!x)return;pv.src=URL.createObjectURL(x);pv.hidden=false;t.textContent='Tap to retake';});
+document.getElementById('guestform').addEventListener('submit',()=>{const b=document.getElementById('go');b.disabled=true;b.textContent='Finding your photos...';});}
+</script>
+{% endblock %}
