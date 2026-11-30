@@ -1,0 +1,148 @@
+/* Design tokens (docs/12-design-system.md). No build step: plain CSS custom properties.
+   Component styles live in app.css; this file only defines values. */
+
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/static/fonts/fraunces-500-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/static/fonts/inter-400-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/static/fonts/inter-500-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/static/fonts/inter-600-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "Noto Sans Tamil";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/static/fonts/notosanstamil-400-tamil.woff2") format("woff2");
+  unicode-range: U+0B82-0BFA, U+200C-200D, U+20B9, U+25CC;
+}
+@font-face {
+  font-family: "Noto Sans Tamil";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/static/fonts/notosanstamil-600-tamil.woff2") format("woff2");
+  unicode-range: U+0B82-0BFA, U+200C-200D, U+20B9, U+25CC;
+}
+
+:root {
+  /* Colour -- light (docs/12 colour table) */
+  --bg: #FAF8F5;
+  --surface: #FFFFFF;
+  --surface-2: #F2EEE8;
+  --border: #E4DED5;
+  --text: #1E1B18;
+  --text-muted: #6B635A;
+  --accent: #7A4E2D; /* default; an event overrides this (docs/12 Branding) */
+  --on-accent: #FFFFFF; /* computed per accent -- see app/color.py accent_tokens() */
+  --success: #2F7A4F;
+  --warning: #A86A00;
+  --danger: #B3261E;
+
+  /* Type (rem at 16px base) */
+  --fs-display: 2.25rem;
+  --lh-display: 1.15;
+  --fs-h1: 1.75rem;
+  --lh-h1: 1.2;
+  --fs-h2: 1.25rem;
+  --lh-h2: 1.3;
+  --fs-body: 1rem;
+  --lh-body: 1.5;
+  --fs-small: 0.875rem;
+  --lh-small: 1.45;
+  --fs-micro: 0.75rem;
+  --lh-micro: 1.4;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-tamil: "Noto Sans Tamil", var(--font-ui);
+
+  /* Spacing, 4px grid */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+
+  /* Radius, shadow, motion */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-full: 999px;
+  --r-photo: 4px;
+  --sh-1: 0 1px 2px rgb(0 0 0 / 0.06);
+  --sh-2: 0 8px 24px rgb(0 0 0 / 0.12);
+  --motion-fast: 150ms ease-out;
+  --motion-sheet: 250ms ease-out;
+
+  /* Layout */
+  --content-max-dashboard: 1120px;
+  --content-max-guest: 560px;
+}
+
+@media (max-width: 599px) {
+  :root {
+    --fs-display: 1.75rem;
+  }
+}
+
+/* Dark mode: either the OS preference, or the manual toggle (data-theme attribute,
+   stored in localStorage by app/static/js/theme.js) overriding it either way. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121110;
+    --surface: #1C1A18;
+    --surface-2: #262320;
+    --border: #34302C;
+    --text: #F3EFE9;
+    --text-muted: #A69E94;
+    --success: #5CB685;
+    --warning: #E0A33A;
+    --danger: #F2726A;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121110;
+  --surface: #1C1A18;
+  --surface-2: #262320;
+  --border: #34302C;
+  --text: #F3EFE9;
+  --text-muted: #A69E94;
+  --success: #5CB685;
+  --warning: #E0A33A;
+  --danger: #F2726A;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-sheet: 0ms;
+  }
+}

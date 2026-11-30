@@ -1,4 +1,50 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3)
+
+## T3 (Design system) -- done, 30 Nov 2026
+Everything in docs/12 is built: `app/static/css/tokens.css` (colour, light/dark, type
+scale, spacing/radius/shadow/motion, breakpoints) and `app/static/css/app.css` (every
+component in the table). Fonts are self-hosted, Latin/Tamil-subset woff2 pulled from
+Google Fonts' own per-script `@font-face` blocks (so no manual subsetting tool was
+needed -- Google already serves each script as a separate file), each with its OFL.txt
+next to it: Fraunces 500, Inter 400/500/600, Noto Sans Tamil 400/600. A 35-icon Lucide
+sprite (`app/static/icons.svg`, ISC licence alongside) is **inlined into every page**
+via `app/web.py::render()` rather than loaded as an external file -- Safari has a
+known bug where cross-document `<use href="file.svg#id">` silently fails to render,
+even same-origin, so every page gets the sprite's `<symbol>`s in its own DOM and
+`<use href="#icon-name">` resolves locally everywhere. htmx 2.0.4 is vendored into
+`app/static/vendor/` with its licence (not used by any route yet -- that starts with
+O4's live stats in T6).
+
+The accent colour contrast rule from docs/12 is `app/color.py::accent_tokens()`:
+WCAG relative luminance and contrast ratio, on_accent is white or the theme's --text
+(whichever contrasts more), and if neither clears 4.5:1 the accent's HSL lightness is
+nudged in steps (darker in light mode, lighter in dark) until one does. 9 unit tests
+(`tests/test_color.py`) include all 8 of docs/12's preset accents and a mid-grey case
+that genuinely needs adjusting (not just ones that already pass).
+
+Every component in the table has a Jinja macro (`app/templates/components/ui.html`:
+button, text_field, checkbox, toggle, card, stat, progress, stepper, photo grid tile,
+photo viewer shell, bottom sheet, toast, banner, empty state, skeleton, badge, tabs,
+dropzone, qr card, table, status dot), plus small vanilla JS for the interactive ones
+(`app/static/js/ui.js`: sheets, tabs, toasts) and the dark mode toggle
+(`app/static/js/theme.js`: manual choice in localStorage overrides the OS preference
+either way). `/styleguide` on the admin app (no auth required, so it is checkable
+before even running setup) shows all of it.
+
+**Verified live with Playwright** (`scripts/screenshots.py`, seeds its own temp
+database and spins up both apps on random ports): 32 screenshots across the
+styleguide and every route that currently exists for a docs/13 screen id, at 360px
+and 1280px, light and dark, in `screenshots/` (gitignored) -- no horizontal overflow
+anywhere, the styleguide itself looks clean and consistent in both themes, and fonts/
+colours/spacing already apply everywhere via the global stylesheet swap even on pages
+that still use v1's plain markup (expected -- those screens' own Jinja-macro rebuild
+is T4/T5/T6's job, not T3's; the *.btn* class name happens to already match between
+old markup and the new CSS, so buttons already look right, while text fields/tables/
+checkboxes on unrebuilt pages still render as native browser widgets until their
+screen's task restyles them with the macros).
+
+No old `style.css` to remove -- this folder's v1 draft never had one (confirmed in
+the T0 audit); `base.html` now links `tokens.css`/`app.css` directly.
 
 ## T2 (Face process pool and selfie checks) -- done, 30 Nov 2026
 Face detection runs in two `ProcessPoolExecutor` pools (`app/pool.py`): one process
@@ -63,11 +109,13 @@ address (`app/templates/event.html`), and `Guest.email` is schema-nullable (the
 guest form itself still asks for it today -- the full optional-email flow on
 G4/G8 is T4/T9's job, not T1's).
 
-**Deliberately not done in T1** (later tasks, not regressions, and T2 has since done
-the selfie-checks/process-pool ones): guest token still lives in the URL path, not
-the fragment (T4/T5); no design system, i18n, or htmx (T3); image sizes are still
-2048/480 not 1600/400 (T5); no relay, tunnel manager, or packaging (T8/T12+); no
-benchmarks (T7).
+**Deliberately not done in T1** (later tasks, not regressions -- T2 has since done
+the selfie-checks/process-pool ones and T3 the design system): guest token still
+lives in the URL path, not the fragment (T4/T5); i18n (en.json/ta.json) is still
+inline Tamil in templates, not wired to the design system's `--font-tamil`/language
+toggle pattern yet (T4); image sizes are still 2048/480 not 1600/400 (T5); no relay,
+tunnel manager, or packaging (T8/T12+); no benchmarks (T7); htmx is vendored but not
+used by any route yet (starts in T6).
 
 ---
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict, deque
+from functools import lru_cache
 
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -13,8 +14,23 @@ from .config import BASE_DIR
 
 templates = Jinja2Templates(directory=BASE_DIR / "app" / "templates")
 
+_ICON_SPRITE_PATH = BASE_DIR / "app" / "static" / "icons.svg"
+
+
+@lru_cache(maxsize=1)
+def _icon_sprite() -> str:
+    # Inlined into every page (base.html) rather than loaded as an external resource:
+    # Safari has a long-standing bug where a cross-document <use href="file.svg#id">
+    # silently fails to render, even same-origin. Inlining the sprite once means every
+    # <use href="#icon-name"> in components/ui.html resolves locally everywhere.
+    try:
+        return _ICON_SPRITE_PATH.read_text()
+    except FileNotFoundError:
+        return ""
+
 
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
+    ctx.setdefault("icon_sprite", _icon_sprite())
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
 

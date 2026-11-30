@@ -235,6 +235,13 @@ def admin_photo(photo_id: int, variant: str, organiser: Organiser = Depends(curr
     return FileResponse(storage.photo_path(photo.event_id, photo.storage_key, variant), media_type="image/jpeg")
 
 
+@app.get("/styleguide", response_class=HTMLResponse)
+def styleguide(request: Request):
+    """Every design-system component in every state (docs/12). Not behind
+    current_organiser on purpose -- useful to check even before setup."""
+    return render(request, "styleguide.html")
+
+
 @app.get("/healthz")
 def healthz():
     return {"ok": True}

@@ -1,23 +1,42 @@
+{% import "components/ui.html" as ui %}
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if accent_style %} style="{{ accent_style }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}SnapMatch{% endblock %}</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/app.css">
+{% block head %}{% endblock %}
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="/">SnapMatch</a>
-  {% if organiser %}
-  <nav><a href="/dashboard">Events</a>
-    {% if organiser.password_hash %}<form method="post" action="/logout" class="inline"><button class="link">Log out</button></form>{% endif %}</nav>
-  {% endif %}
+{{ icon_sprite|safe }}
+<header class="top" style="display:flex;align-items:center;justify-content:space-between;padding:var(--s3) var(--s4);border-bottom:1px solid var(--border)">
+  <a href="/" style="font-family:var(--font-display);font-weight:500;font-size:1.1rem;text-decoration:none;color:var(--text)">SnapMatch</a>
+  <div style="display:flex;align-items:center;gap:var(--s3)">
+    {% if organiser %}
+    <nav style="display:flex;align-items:center;gap:var(--s4)">
+      <a href="/dashboard" style="text-decoration:none;color:var(--text)">Events</a>
+      {% if organiser.password_hash %}<form method="post" action="/logout" style="display:inline;margin:0">
+        <button type="submit" style="background:none;border:none;color:var(--text-muted);text-decoration:underline;cursor:pointer;font:inherit">Log out</button>
+      </form>{% endif %}
+    </nav>
+    {% endif %}
+    <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle dark mode" aria-pressed="false">
+      {{ ui.icon("sun") }}
+    </button>
+  </div>
 </header>
-<main class="{% block mainclass %}wrap{% endblock %}">
-{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<main class="{% block mainclass %}page-dashboard{% endblock %}">
+{% if error %}{{ ui.banner(error, "danger") }}{% endif %}
 {% block content %}{% endblock %}
 </main>
-<footer class="foot"><a href="/privacy">Privacy</a></footer>
+<footer style="text-align:center;padding:var(--s6) var(--s4);color:var(--text-muted);font-size:var(--fs-small)">
+  <a href="/privacy" style="text-decoration:none;color:inherit">Privacy</a>
+</footer>
+{{ ui.toast_stack() }}
+<script src="/static/js/theme.js"></script>
+<script src="/static/js/ui.js"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

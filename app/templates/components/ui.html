@@ -1,0 +1,167 @@
+{# Jinja macros for every component in docs/12-design-system.md "Components".
+   Import with: {% import "components/ui.html" as ui %}  then e.g. {{ ui.button("Save") }}
+   Icons come from the sprite at /static/icons.svg -- use ui.icon("name"). #}
+
+{% macro icon(name, size="") %}
+<svg class="icon {{ size }}" aria-hidden="true"><use href="#icon-{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro button(label, variant="primary", size="md", type="button", name="", value="", icon_name="", loading=false, disabled=false, full=false, href="") %}
+{%- set cls = "btn" -%}
+{%- if variant == "secondary" %}{% set cls = cls ~ " btn-secondary" %}{% endif -%}
+{%- if variant == "ghost" %}{% set cls = cls ~ " btn-ghost" %}{% endif -%}
+{%- if variant == "danger" %}{% set cls = cls ~ " btn-danger" %}{% endif -%}
+{%- if size == "lg" %}{% set cls = cls ~ " btn-lg" %}{% endif -%}
+{%- if full %}{% set cls = cls ~ " btn-full" %}{% endif -%}
+{%- if loading %}{% set cls = cls ~ " btn-loading" %}{% endif -%}
+{%- if href %}
+<a href="{{ href }}" class="{{ cls }}"{% if disabled %} aria-disabled="true"{% endif %}>
+  {%- if icon_name %}{{ icon(icon_name) }}{% endif %}{{ label }}
+</a>
+{%- else %}
+<button type="{{ type }}"{% if name %} name="{{ name }}"{% endif %}{% if value %} value="{{ value }}"{% endif %}
+       class="{{ cls }}"{% if disabled %} disabled{% endif %}>
+  {%- if icon_name %}{{ icon(icon_name) }}{% endif %}{{ label }}
+</button>
+{%- endif %}
+{%- endmacro %}
+
+{% macro text_field(name, label, type="text", value="", help="", error="", required=false, placeholder="", autocomplete="") %}
+<label class="field{% if error %} has-error{% endif %}" for="field-{{ name }}">
+  <span class="field-label">{{ label }}</span>
+  <input type="{{ type }}" id="field-{{ name }}" name="{{ name }}" value="{{ value }}"
+        {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}
+        {% if autocomplete %}autocomplete="{{ autocomplete }}"{% endif %}
+        {% if required %}required{% endif %}>
+  {%- if help and not error %}<span class="help">{{ help }}</span>{% endif %}
+  {%- if error %}<span class="error-msg">{{ error }}</span>{% endif %}
+</label>
+{%- endmacro %}
+
+{% macro checkbox(name, label, checked=false, error="") %}
+<label class="checkbox-row{% if error %} has-error{% endif %}">
+  <input type="checkbox" name="{{ name }}"{% if checked %} checked{% endif %}>
+  <span>{{ label }}</span>
+</label>
+{%- endmacro %}
+
+{% macro toggle(name, label="", checked=false, disabled=false) %}
+<label class="toggle">
+  <input type="checkbox" name="{{ name }}"{% if checked %} checked{% endif %}{% if disabled %} disabled{% endif %}>
+  <span class="track"></span>
+  {%- if label %}<span class="text-small" style="margin-left:var(--s2)">{{ label }}</span>{% endif %}
+</label>
+{%- endmacro %}
+
+{% macro stat(value, label, trend="") %}
+<div class="stat">
+  <div class="stat-value tabular-nums">{{ value }}</div>
+  <div class="stat-label">{{ label }}</div>
+  {%- if trend %}<div class="stat-trend {{ 'up' if trend.startswith('+') else 'down' }}">{{ trend }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro progress(pct=none, text="", indeterminate=false) %}
+<div>
+  <div class="progress-bar{% if indeterminate %} indeterminate{% endif %}">
+    <div class="fill" style="width: {{ pct if pct is not none else 0 }}%"></div>
+  </div>
+  {%- if text %}<div class="progress-text">{{ text }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro stepper(steps, current_index) %}
+<ol class="stepper">
+  {%- for step in steps %}
+  <li class="{{ 'done' if loop.index0 < current_index else ('active' if loop.index0 == current_index else '') }}">{{ step }}</li>
+  {%- if not loop.last %}<li class="sep" aria-hidden="true"></li>{% endif %}
+  {%- endfor %}
+</ol>
+{%- endmacro %}
+
+{% macro badge(text, variant="neutral") %}
+<span class="badge{% if variant == 'accent' %} badge-accent{% elif variant == 'success' %} badge-success{% elif variant == 'warning' %} badge-warning{% endif %}">{{ text }}</span>
+{%- endmacro %}
+
+{% macro banner(text, variant="info", icon_name="") %}
+{%- set icon_name = icon_name or ("alert-triangle" if variant == "warning" else "alert-circle" if variant == "danger" else "info") -%}
+<div class="banner banner-{{ variant }}">{{ icon(icon_name) }}<span>{{ text }}</span></div>
+{%- endmacro %}
+
+{% macro empty_state(title, text="", icon_name="image", action_label="", action_href="") %}
+<div class="empty-state">
+  {{ icon(icon_name, "icon-lg") }}
+  <div class="empty-title">{{ title }}</div>
+  {%- if text %}<p class="text-small">{{ text }}</p>{% endif %}
+  {%- if action_label %}<p>{{ button(action_label, href=action_href) }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro skeleton_text(width="100%") %}
+<div class="skeleton skeleton-text" style="width: {{ width }}"></div>
+{%- endmacro %}
+
+{% macro skeleton_grid(count=9) %}
+<div class="photo-grid">
+  {%- for _ in range(count) %}<div class="skeleton skeleton-tile"></div>{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro status_dot(state, label) %}
+<span class="status-dot {{ state }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro qr_card(qr_url, link, download_href="") %}
+<div class="qr-card">
+  <img src="{{ qr_url }}" alt="QR code">
+  <p class="link">{{ link }}</p>
+  <div class="actions">
+    {{ button("Copy link", variant="secondary", icon_name="copy") }}
+    {%- if download_href %}{{ button("Download QR", variant="ghost", icon_name="download", href=download_href) }}{% endif %}
+  </div>
+</div>
+{%- endmacro %}
+
+{% macro dropzone(name, text="Choose photos or drop them here", id="dropzone", accept="image/jpeg,image/png,image/webp,image/heic,image/heif") %}
+<label class="dropzone" id="{{ id }}">
+  <input type="file" name="{{ name }}" accept="{{ accept }}" multiple>
+  {{ icon("upload-cloud", "icon-lg") }}
+  <span>{{ text }}</span>
+</label>
+{%- endmacro %}
+
+{% macro tabs(items, active) %}
+<div class="tabs" role="tablist">
+  {%- for item in items %}
+  <button type="button" role="tab" aria-selected="{{ 'true' if item == active else 'false' }}"
+         class="{{ 'active' if item == active else '' }}" data-tab="{{ item }}">{{ item }}</button>
+  {%- endfor %}
+</div>
+{%- endmacro %}
+
+{% macro toast_stack() %}
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+{%- endmacro %}
+
+{% macro bottom_sheet(id, title) %}
+<div class="sheet-backdrop" id="{{ id }}Backdrop" data-sheet-close="{{ id }}" hidden></div>
+<div class="sheet" id="{{ id }}" role="dialog" aria-modal="true" aria-labelledby="{{ id }}Title" hidden>
+  <h2 class="h2" id="{{ id }}Title">{{ title }}</h2>
+  {{ caller() }}
+</div>
+{%- endmacro %}
+
+{% macro photo_viewer(id="viewer") %}
+<div class="photo-viewer" id="{{ id }}" hidden>
+  <span class="counter" id="{{ id }}Counter">1 / 1</span>
+  <button type="button" class="close" id="{{ id }}Close" aria-label="Close">{{ icon("x") }}</button>
+  <div class="stage" id="{{ id }}Stage">
+    <img id="{{ id }}Img" alt="">
+  </div>
+  <div class="actions">
+    {{ button("Download", variant="secondary", icon_name="download") }}
+    {{ button("Share", variant="ghost", icon_name="share-2") }}
+    {{ button("Not me", variant="ghost", icon_name="circle-x") }}
+  </div>
+</div>
+{%- endmacro %}

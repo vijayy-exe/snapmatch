@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Styleguide{% endblock %}
+{% block content %}
+<h1>Styleguide</h1>
+<p class="text-muted">Every component in docs/12-design-system.md, in every state. This page is the visual test for T3 -- screenshot it with scripts/screenshots.py at 360px and 1280px, light and dark.</p>
+
+<h2>Buttons</h2>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center">
+  {{ ui.button("Primary") }}
+  {{ ui.button("Secondary", variant="secondary") }}
+  {{ ui.button("Ghost", variant="ghost") }}
+  {{ ui.button("Danger", variant="danger") }}
+  {{ ui.button("With icon", icon_name="download") }}
+  {{ ui.button("Large", size="lg") }}
+  {{ ui.button("Loading", loading=true) }}
+  {{ ui.button("Disabled", disabled=true) }}
+</div>
+<div class="card" style="max-width:320px">
+  {{ ui.button("Full width", full=true) }}
+</div>
+
+<h2>Text fields</h2>
+<div class="card" style="max-width:420px">
+  {{ ui.text_field("name", "Event name", value="Priya and Arjun", help="Shown to guests on the welcome screen") }}
+  {{ ui.text_field("email", "Email", type="email", error="Please enter a valid email address.") }}
+  {{ ui.text_field("password", "Password", type="password") }}
+</div>
+
+<h2>Checkbox and toggle</h2>
+<div class="card" style="max-width:420px">
+  {{ ui.checkbox("consent", "I agree to my face being used to find my photos from this event.") }}
+  {{ ui.checkbox("adult", "I am 18 or older.", checked=true) }}
+  {{ ui.checkbox("bad", "This row has an error.", error="Required") }}
+  <div style="margin-top:var(--s3)">{{ ui.toggle("guest_uploads", "Let guests upload their own photos", checked=true) }}</div>
+  <div>{{ ui.toggle("approval", "Review before sharing") }}</div>
+</div>
+
+<h2>Cards</h2>
+<div class="stat-grid">
+  <div class="card">Plain card</div>
+  <a href="#" class="card card-interactive">Interactive card (hover me)</a>
+</div>
+
+<h2>Stats</h2>
+<div class="card stat-grid">
+  {{ ui.stat("1,240", "photos") }}
+  {{ ui.stat("312", "guests joined") }}
+  {{ ui.stat("48", "matches", trend="+12") }}
+  {{ ui.stat("3", "failed", trend="-2") }}
+</div>
+
+<h2>Progress</h2>
+<div class="card" style="max-width:420px;display:flex;flex-direction:column;gap:var(--s4)">
+  {{ ui.progress(62, "312 of 500 photos processed") }}
+  {{ ui.progress(indeterminate=true, text="Connecting to the photo host") }}
+</div>
+
+<h2>Stepper</h2>
+<div class="card">
+  {{ ui.stepper(["Welcome", "Selfie", "Your photos"], 1) }}
+</div>
+
+<h2>Photo grid and viewer</h2>
+<div class="card">
+  <div class="photo-grid">
+    {% for i in range(6) %}
+    <button type="button" class="photo-tile" data-open-demo-viewer="{{ i }}">
+      <svg viewBox="0 0 100 100" role="img" aria-label="Demo photo {{ i + 1 }}" style="width:100%;height:100%;display:block">
+        <rect width="100" height="100" fill="hsl({{ (i * 47) % 360 }} 35% {{ 70 if i % 2 == 0 else 55 }}%)"></rect>
+        <text x="50" y="55" text-anchor="middle" font-size="16" fill="rgba(0,0,0,0.35)">{{ i + 1 }}</text>
+      </svg>
+      {% if i == 0 %}<span class="badge badge-accent" style="position:absolute;top:4px;right:4px">New</span>{% endif %}
+    </button>
+    {% endfor %}
+  </div>
+  <p class="text-small text-muted">Tap a photo to see the full screen viewer shell.</p>
+</div>
+{{ ui.photo_viewer("demoViewer") }}
+
+<h2>Bottom sheet</h2>
+<div class="card">
+  <button type="button" class="btn btn-secondary" data-sheet-open="demoSheet">Open a bottom sheet</button>
+</div>
+{% call ui.bottom_sheet("demoSheet", "Keep your gallery") %}
+  <p class="text-small">This link is your key. Anyone with it can see your photos.</p>
+  <div style="display:flex;flex-direction:column;gap:var(--s2)">
+    {{ ui.button("Send to my WhatsApp", icon_name="share-2") }}
+    {{ ui.button("Copy link", variant="secondary", icon_name="copy") }}
+    {{ ui.button("Done", variant="ghost") }}
+  </div>
+{% endcall %}
+
+<h2>Toasts</h2>
+<div class="card" style="display:flex;gap:var(--s3)">
+  <button type="button" class="btn btn-secondary" onclick="showToast('Saved.', 'success')">Show success toast</button>
+  <button type="button" class="btn btn-secondary" onclick="showToast('Something went wrong.', 'error')">Show error toast</button>
+  <button type="button" class="btn btn-secondary" onclick="showToast('Copied to clipboard.')">Show info toast</button>
+</div>
+
+<h2>Banners</h2>
+<div class="card" style="display:flex;flex-direction:column;gap:var(--s3)">
+  {{ ui.banner("The photographer just added 600 photos. Yours will appear over the next few minutes.", "info") }}
+  {{ ui.banner("This laptop is rated for about 3,000 photos per event.", "warning") }}
+  {{ ui.banner("Can't reach the photo host right now. Your photos are safe. We'll keep trying.", "danger") }}
+</div>
+
+<h2>Empty states</h2>
+<div class="card">
+  {{ ui.empty_state("No photos yet", "Photos are still being added. Keep this page or your saved link and check back.", icon_name="image") }}
+</div>
+<div class="card">
+  {{ ui.empty_state("No events yet", "Create one in a minute.", icon_name="folder", action_label="Create event", action_href="#") }}
+</div>
+
+<h2>Skeletons</h2>
+<div class="card" style="display:flex;flex-direction:column;gap:var(--s2)">
+  {{ ui.skeleton_text("60%") }}
+  {{ ui.skeleton_text("90%") }}
+  {{ ui.skeleton_text("40%") }}
+</div>
+<div class="card">{{ ui.skeleton_grid(6) }}</div>
+
+<h2>Badges</h2>
+<div class="card" style="display:flex;gap:var(--s2)">
+  {{ ui.badge("Processing") }}
+  {{ ui.badge("New", "accent") }}
+  {{ ui.badge("Shared by a guest", "success") }}
+  {{ ui.badge("Awaiting review", "warning") }}
+</div>
+
+<h2>Tabs</h2>
+<div class="card tabs-scope">
+  {{ ui.tabs(["All", "From the photographer", "From guests"], "All") }}
+  <div data-tab-panel="All">All photos panel.</div>
+  <div data-tab-panel="From the photographer" hidden>Photographer photos panel.</div>
+  <div data-tab-panel="From guests" hidden>Guest photos panel.</div>
+</div>
+
+<h2>Dropzone</h2>
+<div class="card" style="max-width:420px">
+  {{ ui.dropzone("files", id="demoDropzone") }}
+</div>
+
+<h2>QR card</h2>
+<div class="card" style="max-width:320px">
+  {{ ui.qr_card("/static/icons.svg", "https://example.workers.dev/e/abc123", download_href="#") }}
+</div>
+
+<h2>Table</h2>
+<div class="card table-wrap">
+  <table class="data-table">
+    <tr><th>Joined</th><th>Photos matched</th><th>Last seen</th><th>Email given</th></tr>
+    <tr><td>12 Jan, 14:02</td><td>8</td><td>2 hours ago</td><td>Yes</td></tr>
+    <tr><td>12 Jan, 14:05</td><td>3</td><td>Just now</td><td>No</td></tr>
+  </table>
+</div>
+
+<h2>Status dot</h2>
+<div class="card" style="display:flex;gap:var(--s5)">
+  {{ ui.status_dot("online", "Online") }}
+  {{ ui.status_dot("starting", "Starting") }}
+  {{ ui.status_dot("offline", "Offline") }}
+</div>
+
+<h2>Type scale</h2>
+<div class="card">
+  <div class="display">Display</div>
+  <h1>Heading 1</h1>
+  <h2>Heading 2</h2>
+  <p>Body text, the default for everything else in the guest and dashboard pages.</p>
+  <p class="text-small">Small text, for help copy under a field.</p>
+  <p class="text-micro">Micro label</p>
+  <p lang="ta" style="font-family:var(--font-tamil)">தமிழ் எழுத்துரு பரிசோதனை</p>
+</div>
+
+<h2>Colour</h2>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:var(--s3)">
+  {% for name, var in [("bg","--bg"),("surface","--surface"),("surface-2","--surface-2"),("border","--border"),("text","--text"),("text-muted","--text-muted"),("accent","--accent"),("success","--success"),("warning","--warning"),("danger","--danger")] %}
+  <div style="text-align:center">
+    <div style="width:64px;height:64px;border-radius:var(--r-md);background:var({{ var }});border:1px solid var(--border)"></div>
+    <div class="text-micro">{{ name }}</div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Demo-only wiring for this page's photo grid -> viewer, not part of the design system itself.
+  document.querySelectorAll('[data-open-demo-viewer]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const viewer = document.getElementById('demoViewer');
+      const img = document.getElementById('demoViewerImg');
+      const svg = btn.querySelector('svg').cloneNode(true);
+      svg.style.width = '60vmin';
+      svg.style.height = '60vmin';
+      img.replaceWith(svg);
+      svg.id = 'demoViewerImg';
+      viewer.hidden = false;
+    });
+  });
+  document.getElementById('demoViewerClose')?.addEventListener('click', () => {
+    document.getElementById('demoViewer').hidden = true;
+  });
+</script>
+{% endblock %}
