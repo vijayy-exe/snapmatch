@@ -1,4 +1,57 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4)
+
+## T4 (Guest entry G1-G4) -- done, 30 Nov 2026
+All four screens live on one page (`app/templates/guest_form.html`), built from the
+design system macros only, with a new JSON selfie API (`app/guest/app.py`):
+`POST /api/e/<public_id>/selfie` takes the selfie file plus `consent`/`adult` form
+fields -- no email field at all, per docs/11/14 ("email is an optional extra,
+never required to get a gallery"). This replaced T1's old synchronous,
+email-required, HTML-form-rendering endpoint entirely; a fresh `Guest` row (and
+token) is created on every submission rather than looking one up by email, since
+the per-event email-uniqueness rule is gone by design.
+
+Copy is fully data-driven: `app/i18n/en.json` and `ta.json` (identical keys, `ta`
+marked with a `_todo` placeholder for a native-speaker pass later, docs/17/T17) are
+loaded server-side (`app/i18n_loader.py`) and embedded as `window.SNAPMATCH_I18N`
+so the language toggle is instant client-side, no reload.
+
+`app/static/js/guest-entry.js` (vanilla JS, no framework) handles: consent
+checkbox gating of the CTA, the returning-guest shortcut (localStorage key
+`snapmatch-guest-<public_id>`, skips straight to G1's "Welcome back" card with the
+saved gallery link), file capture with `capture="user"`, preview/retake, in-browser
+resize to 1280px JPEG quality 0.85 (`createImageBitmap` + canvas, falls back to the
+original file on unsupported browsers), a fetch-based upload with the G3 "finding
+you" state (10-second "still looking" escalation per docs/13), mapping every one of
+T2's error reason codes (`no_face`, `many_faces`, `too_small`, `blurry`,
+`rate_limit`, plus a generic fallback and a network-failure case) to its exact
+i18n copy, and the G4 save-link bottom sheet (WhatsApp share link, copy-to-clipboard,
+UA-sniffed add-to-home-screen steps for iOS vs Android, an optional "email me the
+link" POST to the new `POST /api/g/<token>/email` endpoint when the event has
+`delivery_email` on, and "Done" navigating to the real gallery).
+
+**Verified live** two ways:
+- `pytest -q`: `tests/test_guest_selfie_flow.py` rewritten for the new JSON
+  contract (success path with no email collected, each rejection reason code, plus
+  new tests for `event_closed` and missing consent) -- 43 tests pass total, no
+  regressions elsewhere (admin dashboard's guest list, which now always sees
+  `Guest.email is None` at creation time, is unaffected since it was already
+  nullable since T1).
+- `tests/test_guest_entry_playwright.py` (real `uvicorn` server, not `TestClient`,
+  since this needs actual browser JS): drives the full G1->G2->G3->G4 flow and
+  each G2 error state at 360px in headless Chromium, asserting the exact doc 13
+  copy appears in `#selfieErrorBanner` for the no-face, many-faces, and too-small
+  cases, that the consent checkboxes correctly gate the CTA, that a closed event
+  shows its banner, and that a successful selfie reaches the G4 "Keep your gallery"
+  sheet with a working WhatsApp link.
+
+**Deliberately not done in T4** (T5's job): the gallery itself (G5-G9) is
+unchanged from T1/v1 -- G4's "Done" and the returning-guest link both point at the
+existing path-based `/g/<token>` route, not the fragment-token scheme from docs/14
+(still an open item, tracked since T1). The speculative `/g-asset/{{
+event.cover_photo }}` CSS path in `guest_form.html` has no backing route yet, but
+is unreachable in practice today since no UI sets `cover_photo` (O3 branding is
+T6's job) -- left as a forward-reference rather than built early, same pattern as
+the rest of T4's deliberate scoping.
 
 ## T3 (Design system) -- done, 30 Nov 2026
 Everything in docs/12 is built: `app/static/css/tokens.css` (colour, light/dark, type

@@ -8,17 +8,18 @@ import re
 import zipfile
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse, StreamingResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import mailer, pool
+from .. import links, pool
 from .. import storage as storage_mod
+from ..color import accent_tokens
 from ..config import BASE_DIR, settings
-from ..db import Event, Guest, Match, Photo, get_db, init_db, new_token, utcnow
+from ..db import Event, Guest, Match, Photo, get_db, init_db, utcnow
+from ..i18n_loader import DEFAULT_LANGUAGE, all_strings
 from ..matching import match_guest
 from ..web import rate_limit, render
 
@@ -26,6 +27,12 @@ CONSENT_VERSION = "2026-11-v1"
 MAX_SELFIE_BYTES = 12 * 1024 * 1024
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 log = logging.getLogger("snapmatch.guest")
+
+# docs/14 API table: "Rate limit 6 per 10 min per IP, max 12 MB". docs/15 separately
+# notes that shared venue Wi-Fi means many guests behind one IP, suggesting a much
+# higher number (60 per 10 min) tuned in doc 16 -- SNAP_GUEST_RATE_LIMIT lets the
+# organiser raise it for that case without a code change.
+SELFIE_RATE_WINDOW = 600
 
 
 @asynccontextmanager
@@ -38,6 +45,16 @@ app = FastAPI(title="SnapMatch guest", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 
 
+@app.exception_handler(HTTPException)
+async def guest_facing_error(request: Request, exc: HTTPException) -> Response:
+    # API calls still get a plain JSON error; guest pages (G1 "event not found"/
+    # "event closed" etc, docs/13) get a real styled page instead of raw JSON.
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"error": "http_error", "message": str(exc.detail)}, status_code=exc.status_code)
+    title = "Not found" if exc.status_code == 404 else "Something went wrong"
+    return render(request, "message.html", exc.status_code, title=title, body=str(exc.detail))
+
+
 def open_event(public_id: str, db: Session) -> Event:
     event = db.scalar(select(Event).where(Event.public_id == public_id))
     if not event:
@@ -45,80 +62,90 @@ def open_event(public_id: str, db: Session) -> Event:
     return event
 
 
+def event_accent_style(event: Event) -> str:
+    tokens = accent_tokens(event.accent_color)
+    return f"--accent:{tokens.accent};--on-accent:{tokens.on_accent}"
+
+
 @app.get("/e/{public_id}", response_class=HTMLResponse)
 def guest_form(public_id: str, request: Request, db: Session = Depends(get_db)):
     event = open_event(public_id, db)
-    return render(request, "guest_form.html", event=event)
+    photo_count = db.scalar(select(func.count()).select_from(Photo).where(Photo.event_id == event.id)) or 0
+    return render(request, "guest_form.html", event=event, photo_count=photo_count,
+                 i18n=all_strings(), default_lang=DEFAULT_LANGUAGE, accent_style=event_accent_style(event))
 
 
-@app.post("/e/{public_id}", response_class=HTMLResponse)
-async def guest_submit(public_id: str, request: Request, email: str = Form(...), selfie: UploadFile = File(...),
-                       consent: str = Form("off"), adult: str = Form("off"), db: Session = Depends(get_db)):
+@app.post("/api/e/{public_id}/selfie")
+async def api_selfie(public_id: str, request: Request, selfie: UploadFile = File(...),
+                     consent: str = Form("off"), adult: str = Form("off"), db: Session = Depends(get_db)):
+    """docs/14 API table. No email here -- docs/11: email is an optional extra
+    captured later (G4/G8), never required to get a gallery. A new guest row (and
+    token) is created every time; there is no longer an (event, email) identity to
+    match against, by design (docs/11 data model: email is nullable, the per-event
+    unique-email rule is gone). The "same person as before" case is handled entirely
+    client side, via the returning-guest localStorage shortcut (G1)."""
     event = open_event(public_id, db)
-    rate_limit(request, "guest", 8, 3600)
 
-    def fail(msg: str, reason: str = ""):
-        if reason:
-            log.info("selfie rejected for event %s: %s", event.id, reason)
-        return render(request, "guest_form.html", 400, event=event, error=msg, email=email)
+    def fail(reason: str, message: str, status: int = 400) -> JSONResponse:
+        log.info("selfie rejected for event %s: %s", event.id, reason)
+        return JSONResponse({"error": reason, "message": message}, status_code=status)
+
+    try:
+        rate_limit(request, "selfie", settings.selfie_rate_limit, SELFIE_RATE_WINDOW)
+    except HTTPException:
+        return fail("rate_limit", "Please wait a few minutes and try again.", 429)
 
     if not event.guests_open:
-        return fail("The photographer has closed photo requests for this event.")
-    email = email.strip().lower()
-    if not EMAIL_RE.match(email):
-        return fail("Please enter a valid email address.")
+        return fail("event_closed", "The photographer has closed photo requests for this event.", 403)
     if consent != "on" or adult != "on":
-        return fail("Please tick both boxes to continue.")
+        return fail("consent_required", "Please tick both boxes to continue.")
     data = await selfie.read(MAX_SELFIE_BYTES + 1)
     if len(data) > MAX_SELFIE_BYTES:
-        return fail("That photo is too large. Please try again.")
+        return fail("too_large", "That photo is too large. Please try again.")
     try:
         result = await pool.detect_selfie(data)  # selfie stays in memory only
     except Exception:  # noqa: BLE001
-        return fail("We could not read that photo. Please take a new selfie.")
+        return fail("unreadable", "We could not read that photo. Please take a new selfie.")
     finally:
         del data
 
     # docs/14 "Matching rules": exactly one face, big enough, sharp enough -- reject
     # rather than guess (the v1 draft took the largest face when there were several).
     if result.faces_found == 0:
-        return fail("We could not see a face. Try again in better light, facing the camera.", "no_face")
+        return fail("no_face", "We could not see a face. Try again in better light, facing the camera.")
     if result.faces_found > 1:
-        return fail("We found more than one face. Take a selfie with just you.", "many_faces")
+        return fail("many_faces", "We found more than one face. Take a selfie with just you.")
     if result.height_px < settings.selfie_min_face_px:
-        return fail("Move a little closer to the camera.", "too_small")
+        return fail("too_small", "Move a little closer to the camera.")
     if result.blur_score < settings.selfie_min_sharpness:
-        return fail("Move a little closer to the camera.", "blurry")
+        return fail("blurry", "Move a little closer to the camera.")
 
-    guest = db.scalar(select(Guest).where(Guest.event_id == event.id, Guest.email == email))
-    if guest:  # same person trying again: replace their face and start over
-        guest.embedding = result.embedding
-        guest.token = new_token()
-        guest.consented_at = utcnow()
-        guest.consent_text_version = CONSENT_VERSION
-        guest.verified_at = None
-        for m in list(guest.matches):
-            db.delete(m)
-    else:
-        guest = Guest(event_id=event.id, email=email, embedding=result.embedding,
-                      consent_text_version=CONSENT_VERSION)
-        db.add(guest)
-    try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()
-        return fail("Please try again.")
-    found = match_guest(db, guest)
+    guest = Guest(event_id=event.id, embedding=result.embedding, consent_text_version=CONSENT_VERSION)
+    db.add(guest)
     db.flush()
-    # Everything found so far is covered by the confirmation email
+    found = match_guest(db, guest)
     for m in db.scalars(select(Match).where(Match.guest_id == guest.id)).all():
         m.notified = True
     db.commit()
-    if event.delivery_email:
-        guest.email_opt_in = True
-        db.commit()
-        mailer.send_confirm(email, event.name, guest.token, found)
-    return render(request, "guest_sent.html", event=event, email=email)
+    return JSONResponse({"token": guest.token, "matches_count": found,
+                        "gallery_url": links.gallery_link(guest.token)})
+
+
+@app.post("/api/g/{token}/email")
+def api_email(token: str, email: str = Form(...), db: Session = Depends(get_db)):
+    """G4/G8 "Email me the link" (docs/14): opts a guest in to email, when the event
+    has turned that extra on. Does not itself send anything yet -- queued delivery
+    with the daily cap and templates is T9's job; this just records the address."""
+    guest = guest_by_token(token, db)
+    if not guest.event.delivery_email:
+        raise HTTPException(403, "This event does not use email.")
+    email = email.strip().lower()
+    if not EMAIL_RE.match(email):
+        raise HTTPException(400, "Please enter a valid email address.")
+    guest.email = email
+    guest.email_opt_in = True
+    db.commit()
+    return JSONResponse({"ok": True})
 
 
 def guest_by_token(token: str, db: Session) -> Guest:

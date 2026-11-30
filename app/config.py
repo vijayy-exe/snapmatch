@@ -41,6 +41,9 @@ class Settings:
         # Selfie checks (docs/14 "Matching rules"); final values come from T10's family test.
         self.selfie_min_face_px = int(_env("SNAP_SELFIE_MIN_FACE", "120"))
         self.selfie_min_sharpness = float(_env("SNAP_SELFIE_MIN_SHARPNESS", "60"))
+        # docs/14 API table default (6 per 10 min); docs/15 notes shared venue Wi-Fi
+        # needs this much higher (60 per 10 min) since many guests share one IP there.
+        self.selfie_rate_limit = int(_env("SNAP_SELFIE_RATE_LIMIT", "6"))
         # Face process pool (docs/11 architecture rule 2): total workers = max(1, cpu-1),
         # with one of them reserved for selfies so a big indexing backlog cannot delay a
         # guest's selfie. On a single-core machine this still runs 2 processes (1 each)

@@ -1,34 +1,123 @@
 {% extends "base.html" %}
-{% block title %}Your photos from {{ event.name }}{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block title %}{{ event.name }}{% endblock %}
+{% block mainclass %}page-guest{% endblock %}
+
+{% block head %}
+<style>
+  /* G1 cover/accent band (docs/12 Branding: cover photo, or a plain accent background) */
+  .guest-cover {
+    height: 120px;
+    border-radius: var(--r-lg);
+    background: {% if event.cover_photo %}url('/g-asset/{{ event.cover_photo }}') center/cover{% else %}var(--accent){% endif %};
+    margin-bottom: var(--s5);
+  }
+  .guest-feature { display: flex; align-items: center; gap: var(--s3); }
+  .lang-toggle { display: flex; gap: var(--s2); justify-content: flex-end; margin-bottom: var(--s3); }
+  .lang-toggle button { background: none; border: none; font: inherit; font-size: var(--fs-small); color: var(--text-muted); cursor: pointer; padding: var(--s1) var(--s2); }
+  .lang-toggle button.active { color: var(--text); font-weight: 600; text-decoration: underline; }
+  #selfieInput { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .selfie-frame {
+    aspect-ratio: 3 / 4;
+    max-height: 60vh;
+    border-radius: var(--r-lg);
+    border: 2px dashed var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: var(--s3);
+    color: var(--text-muted);
+    overflow: hidden;
+    position: relative;
+  }
+  .selfie-frame img { width: 100%; height: 100%; object-fit: cover; }
+  .home-screen-steps { display: none; }
+  .home-screen-steps.active { display: block; }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="card narrow">
-  <h1>Get your photos</h1>
-  <p class="lead">{{ event.name }}</p>
-  {% if not event.guests_open %}
-    <p class="alert">The photographer has closed photo requests for this event.</p>
-  {% else %}
-  <form method="post" enctype="multipart/form-data" id="guestform">
-    <label class="selfie">
-      <input type="file" name="selfie" accept="image/*" capture="user" required id="selfie">
-      <img id="preview" alt="" hidden>
-      <span id="selfietext">Tap to take a selfie</span>
-    </label>
-    <p class="small muted">Face the camera, good light, no sunglasses. Only your face is used to find you.</p>
-    <label>Email<input name="email" type="email" required value="{{ email or '' }}" autocomplete="email"></label>
-    <div class="notice small">
-      We turn your selfie into a face pattern to find you in this event's photos. <b>We do not keep the selfie.</b>
-      Your face pattern and email are deleted when the event photos are removed (after {{ event.retention_days }} days)
-      or whenever you choose "Delete my data". <a href="/privacy" target="_blank">Full privacy notice</a>.
-    </div>
-    <label class="check"><input type="checkbox" name="consent"> I agree to my face being used to find my photos from this event.</label>
-    <label class="check"><input type="checkbox" name="adult"> I am 18 or older.</label>
-    <button class="btn wide" id="go">Find my photos</button>
-  </form>
-  {% endif %}
+
+{% if not event.guests_open %}
+  {{ ui.banner(i18n[default_lang].g1_event_closed, "warning") }}
+{% else %}
+
+<div id="returningGuest" hidden>
+  <div class="card" style="text-align:center">
+    <p data-i18n="g1_returning_guest"></p>
+    <a id="returningGuestLink" class="btn btn-full" href="#" data-i18n="g1_returning_guest_open"></a>
+    <p><button type="button" id="restartBtn" class="btn-ghost btn" style="background:none;border:none;text-decoration:underline" data-i18n="g1_returning_guest_restart"></button></p>
+  </div>
 </div>
+
+<div id="stepWelcome">
+  <div class="lang-toggle">
+    <button type="button" data-lang="en" class="active">English</button>
+    {% if event.tamil_enabled %}<button type="button" data-lang="ta">தமிழ்</button>{% endif %}
+  </div>
+  <div class="guest-cover" role="img" aria-label="{{ event.name }}"></div>
+  <div class="display">{{ event.name }}</div>
+  {% if event.subtitle %}<p class="text-muted">{{ event.subtitle }}</p>{% endif %}
+
+  <div style="display:flex;flex-direction:column;gap:var(--s3);margin:var(--s5) 0">
+    <div class="guest-feature">{{ ui.icon("camera") }}<span data-i18n="g1_feature_1"></span></div>
+    <div class="guest-feature">{{ ui.icon("users") }}<span data-i18n="g1_feature_2"></span></div>
+    <div class="guest-feature">{{ ui.icon("image") }}<span data-i18n="g1_feature_3"></span></div>
+  </div>
+
+  <div class="card text-small" data-i18n="g1_privacy_notice"></div>
+  <p class="text-small"><a href="/privacy" target="_blank" data-i18n="g1_privacy_link"></a></p>
+
+  <label class="checkbox-row">
+    <input type="checkbox" id="consentBox">
+    <span data-i18n="g1_consent_label"></span>
+  </label>
+  <label class="checkbox-row">
+    <input type="checkbox" id="adultBox">
+    <span data-i18n="g1_adult_label"></span>
+  </label>
+
+  <button type="button" id="startSelfieBtn" class="btn btn-full btn-lg" disabled data-i18n="g1_cta"
+         style="margin-top:var(--s4)"></button>
+</div>
+
+<div id="stepSelfie" hidden>
+  <label class="selfie-frame" id="selfiePick">
+    <input type="file" id="selfieInput" accept="image/*" capture="user">
+    <img id="selfiePreviewImg" alt="" hidden>
+    <div id="selfiePlaceholder">
+      {{ ui.icon("camera", "icon-lg") }}
+      <span data-i18n="g2_tap_to_selfie"></span>
+    </div>
+  </label>
+  <p class="text-small text-muted" style="text-align:center" data-i18n="g2_tip"></p>
+  <div id="selfieErrorBanner" hidden style="margin:var(--s3) 0"></div>
+  <div id="selfieActions" hidden style="display:flex;gap:var(--s3)">
+    <button type="button" id="retakeBtn" class="btn btn-ghost" style="flex:1" data-i18n="g2_retake"></button>
+    <button type="button" id="usePhotoBtn" class="btn" style="flex:2" data-i18n="g2_use_photo"></button>
+  </div>
+</div>
+
+<div id="stepFinding" hidden style="text-align:center;padding:var(--s7) 0">
+  <div class="progress-bar indeterminate" style="max-width:280px;margin:0 auto var(--s4)"><div class="fill"></div></div>
+  <p id="findingText"></p>
+</div>
+
+{% endif %}
+
+{% call ui.bottom_sheet("saveLinkSheet", "") %}{% endcall %}
+{% endblock %}
+
+{% block scripts %}
 <script>
-const f=document.getElementById('selfie'),pv=document.getElementById('preview'),t=document.getElementById('selfietext');
-if(f){f.addEventListener('change',()=>{const x=f.files[0];if(!x)return;pv.src=URL.createObjectURL(x);pv.hidden=false;t.textContent='Tap to retake';});
-document.getElementById('guestform').addEventListener('submit',()=>{const b=document.getElementById('go');b.disabled=true;b.textContent='Finding your photos...';});}
+  window.SNAPMATCH_I18N = {{ i18n | tojson }};
+  window.SNAPMATCH_DEFAULT_LANG = {{ default_lang | tojson }};
+  window.SNAPMATCH_EVENT = {
+    publicId: {{ event.public_id | tojson }},
+    photoCount: {{ photo_count | tojson }},
+    deliveryEmail: {{ event.delivery_email | tojson }}
+  };
 </script>
+<script src="/static/js/guest-entry.js"></script>
 {% endblock %}
