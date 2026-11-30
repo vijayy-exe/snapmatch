@@ -54,9 +54,11 @@ Gmail sending with retries and a `SNAP_MAIL_DAILY_CAP` counter, selfie detection
 CPU-capped thread pool, `scripts/load_test.py`, `scripts/tune_threshold.py`, and the
 Oracle Always Free deploy guide in `deploy/`.
 Task 7's script is written and tested with fixture photos, but still needs Vijay's
-own family photos and threshold choice (`docs/10-wedding-plan.md` task 7). Not done:
-task 8 Choice B (laptop + tunnel; Choice A/Oracle is done instead), and 10's physical
-printing/placement.
+own family photos and threshold choice (`docs/10-wedding-plan.md` task 7). Task 8
+Choice B (laptop + tunnel) is also done now, as a fallback to Choice A/Oracle if ARM
+capacity is not available: `deploy/laptop.md`, `scripts/run_laptop_tunnel.py`,
+`deploy/gh-pages-redirect/index.html`, and `SNAP_LINK_STYLE=redirect`. Not done: 10's
+physical printing/placement (needs a real printer and venue).
 **Guest rate limit**: `SNAP_GUEST_RATE_LIMIT` (default 40/hour per IP) replaces an
 earlier hardcoded 8 — tune it based on whether guests are expected on their own
 mobile data or on shared venue WiFi (one shared IP). In the Oracle deploy, uvicorn

@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from email.message import EmailMessage
 
+from . import links
 from .config import settings
 from .db import MailCounter, SessionLocal
 
@@ -77,7 +78,7 @@ def send_mail(to: str, subject: str, text: str, html: str | None = None) -> None
 
 
 def gallery_url(token: str) -> str:
-    return f"{settings.base_url}/g/{token}"
+    return links.gallery_link(token)
 
 
 def send_confirm(to: str, event_name: str, token: str, found: int) -> None:

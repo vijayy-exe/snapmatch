@@ -40,6 +40,11 @@ class Settings:
         self.secret_key = _env("SNAP_SECRET_KEY", "dev-only-change-me")
         self.base_url = _env("SNAP_BASE_URL", "http://localhost:8000").rstrip("/")
         self.allow_signup = _env("SNAP_ALLOW_SIGNUP", "1") == "1"
+        # "path" (default): guest/gallery links are SNAP_BASE_URL/e/<code> and /g/<token>.
+        # "redirect": links are SNAP_BASE_URL/?e=<code> and /?g=<token> instead, for deploy/laptop.md's
+        # setup, where SNAP_BASE_URL is a fixed GitHub Pages address that forwards to the
+        # real (changing) tunnel URL -- see deploy/laptop.md and deploy/gh-pages-redirect/index.html.
+        self.link_style = _env("SNAP_LINK_STYLE", "path")
         # Face matching
         self.match_threshold = float(_env("SNAP_MATCH_THRESHOLD", "0.55"))
         self.max_detect_side = int(_env("SNAP_MAX_DETECT_SIDE", "2000"))

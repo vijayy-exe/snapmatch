@@ -25,7 +25,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from PIL import Image, ImageOps
 
-from . import mailer, storage
+from . import links, mailer, storage
 from .config import BASE_DIR, settings
 from .db import Event, Face, Guest, Match, Photo, Photographer, Report, get_db, init_db, new_token, utcnow
 from .faces import get_engine, to_bytes
@@ -189,7 +189,7 @@ def event_page(event_id: int, request: Request, user: Photographer = Depends(cur
     guest_photos = db.scalars(select(Photo).where(Photo.event_id == event.id, Photo.source == "guest")
                               .order_by(Photo.id.desc()).limit(300)).all()
     guests = db.scalars(select(Guest).where(Guest.event_id == event.id).order_by(Guest.id.desc())).all()
-    guest_url = f"{settings.base_url}/e/{event.code}"
+    guest_url = links.guest_link(event.code)
     return render(request, "event.html", user=user, event=event, photos=photos, guest_photos=guest_photos,
                   guests=guests, stats=event_stats(db, event), guest_url=guest_url)
 
@@ -314,7 +314,7 @@ def block_uploader(event_id: int, guest_id: int, user: Photographer = Depends(cu
 @app.get("/dashboard/events/{event_id}/qr.png")
 def event_qr(event_id: int, user: Photographer = Depends(current_user), db: Session = Depends(get_db)):
     event = owned_event(event_id, user, db)
-    img = qrcode.make(f"{settings.base_url}/e/{event.code}", box_size=12, border=2)
+    img = qrcode.make(links.guest_link(event.code), box_size=12, border=2)
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return Response(buf.getvalue(), media_type="image/png",
@@ -325,7 +325,7 @@ def event_qr(event_id: int, user: Photographer = Depends(current_user), db: Sess
 def event_poster(event_id: int, request: Request, user: Photographer = Depends(current_user),
                  db: Session = Depends(get_db)):
     event = owned_event(event_id, user, db)
-    return render(request, "poster.html", event=event, guest_url=f"{settings.base_url}/e/{event.code}", user=user)
+    return render(request, "poster.html", event=event, guest_url=links.guest_link(event.code), user=user)
 
 
 @app.get("/dashboard/photos/{photo_id}/{variant}")
