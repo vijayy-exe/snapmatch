@@ -59,3 +59,22 @@ Fits into the MVP with about a day of work: upload form on the gallery page, EXI
 1. Should guest photos need approval by default? Safer for weddings, but slower and more work for the host.
 2. Should guests be able to upload from the QR page without a selfie (for people who only want to share, not receive)?
 3. Do you want the "Shared album" mode, or only "people in the photo get it"?
+
+## Implementation notes (built 30 Nov 2026) **[Assumption, revisit before the wedding]**
+Built per the spec above, with these choices on the open questions — change the defaults
+on the event's Settings card at any time, no code change needed:
+- **Q1**: approval is **off** by default (`guest_uploads_need_approval=False`), matching
+  "Guest uploads: On" being the main default; turn it on per event if you want to review
+  first. An unapproved photo is excluded from matching until approved, then matched
+  immediately on approval.
+- **Q2**: not built — guests still need a selfie (the existing "verified" gate) before
+  they can upload. Simpler to ship, and keeps every upload tied to a known signed-up
+  guest, same as the "who can upload" rule above already asked for.
+- **Q3**: both modes exist (`shared_album` toggle, off by default).
+- **Report** hides a photo for **everyone immediately**, including the uploader's own
+  access to it (not just a flag awaiting review) — simplest rule to reason about for a
+  small event; the photographer's dashboard can "unhide" it after checking.
+- **Content moderation** (nudity/violence) from the Privacy section was **not** built —
+  stayed zero-cost; relies entirely on host approval and reports for the pilot, as the
+  doc already allowed.
+- **Duplicate detection** threshold is dHash, hamming distance <= 6, per BUILD_PLAN task 6.
