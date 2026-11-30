@@ -19,15 +19,17 @@ Python 3.11+, FastAPI, Jinja2 templates, SQLAlchemy 2 on SQLite, Pillow, NumPy, 
 ## Layout
 ```
 app/config.py     settings from SNAP_* env vars
-app/db.py         models: Photographer, Event, Photo, Face, Guest, Match
+app/db.py         models: Photographer, Event, Photo, Face, Guest, Match, Report, MailCounter
 app/faces.py      FaceEngine (dlib), vector helpers
-app/storage.py    photo files: data/photos/<event>/<key>/{original,web,thumb}.jpg
-app/mailer.py     SMTP, or .eml files in data/outbox when SNAP_SMTP_HOST is empty
-app/matching.py   match guest<->photos, worker loop, notifications, purge
-app/main.py       routes: /signup /login /dashboard/... /e/<code> (guest form) /g/<token> (gallery)
+app/storage.py    photo files: data/photos/<event>/<key>/{original,web,thumb}.jpg; dhash for dedupe
+app/mailer.py     SMTP (with retries + daily cap), or .eml files in data/outbox when SNAP_SMTP_HOST is empty
+app/matching.py   match guest<->photos, worker loop, notifications, purge, event_stats
+app/cli.py        import-folder, process, stats, test-email, backup
+app/main.py       routes: /signup /login /dashboard/... /e/<code> (guest form) /g/<token> (gallery, uploads, report)
 app/templates/    Jinja pages
-app/static/       style.css, upload.js
-scripts/          fetch_models.py and helper scripts
+app/static/       style.css, upload.js, gallery.js
+scripts/          fetch_models.py, load_test.py, tune_threshold.py
+deploy/           Oracle Always Free deploy guide + systemd/Caddy/backup/DuckDNS files
 tests/            pytest
 docs/             product docs (read 10-wedding-plan.md first)
 ```
@@ -42,17 +44,25 @@ pytest -q
 ```
 
 ## Status of the code
-Tasks 1-4 from BUILD_PLAN are done and `pytest -q` passes (16 tests): the app runs
-end to end (signup → event → upload → match → guest selfie → email → gallery),
-`scripts/fetch_models.py`, `app/static/style.css`, `app/static/upload.js` exist,
-`SNAP_ALLOW_SIGNUP` and `.env` autoloading work, there's a CLI (`python -m app.cli
-import-folder|process|stats|test-email|backup`), and Gmail sending has retries plus
-a `SNAP_MAIL_DAILY_CAP` counter. Part of task 9 is done too: selfie detection runs in
-a thread pool capped to the CPU count so one selfie no longer blocks every other
-request, and `scripts/load_test.py` exists — a run of 50 guests in 2 minutes passed
-except for the **existing per-IP rate limit** (`rate_limit(request, "guest", 8,
-3600)` in `app/main.py`), which also blocks real guests sharing one venue WiFi IP;
-worth revisiting before the wedding. Not started: tasks 5, 6, 7, 10, and the rest of 9.
+Tasks 1, 2, 3, 4, 5, 6, 8 (Oracle), 9 and 10 from BUILD_PLAN are done and `pytest -q`
+passes (26 tests). The app runs end to end (signup → event → upload → match → guest
+selfie → email → gallery), including HEIC uploads, mobile selfie resize, a full
+screen gallery viewer with Share, a Tamil guest-form toggle, and guest uploads
+(approval queue, shared album, duplicate detection, report/hide/block, "My uploads").
+There's a CLI (`python -m app.cli import-folder|process|stats|test-email|backup`),
+Gmail sending with retries and a `SNAP_MAIL_DAILY_CAP` counter, selfie detection in a
+CPU-capped thread pool, `scripts/load_test.py`, `scripts/tune_threshold.py`, and the
+Oracle Always Free deploy guide in `deploy/`.
+Task 7's script is written and tested with fixture photos, but still needs Vijay's
+own family photos and threshold choice (`docs/10-wedding-plan.md` task 7). Not done:
+task 8 Choice B (laptop + tunnel; Choice A/Oracle is done instead), and 10's physical
+printing/placement.
+**Guest rate limit**: `SNAP_GUEST_RATE_LIMIT` (default 40/hour per IP) replaces an
+earlier hardcoded 8 — tune it based on whether guests are expected on their own
+mobile data or on shared venue WiFi (one shared IP). In the Oracle deploy, uvicorn
+runs with `--proxy-headers` so this is actually per-guest-IP behind Caddy, not one
+shared bucket for the whole event (Caddy's reverse-proxy IP would otherwise look
+like a single guest to the app).
 
 ## Matching facts (measured 27 Nov 2026 with dlib 20.0.1)
 - About 0.1 to 1 s per photo on one CPU core at 2000px max side, upsample 1.

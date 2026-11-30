@@ -87,7 +87,11 @@ sudo systemctl status snapmatch
 ```
 It runs **one** uvicorn worker, since the matching worker thread lives inside that one
 process — running more than one process would start the worker more than once and
-double-process every photo.
+double-process every photo. It also passes `--proxy-headers`, so `request.client.host`
+inside the app is the real guest IP (from the `X-Forwarded-For` header Caddy adds) and
+not Caddy's own loopback address — without this, every guest would look like the same
+IP to the app, and the per-IP rate limit on guest signups (`SNAP_GUEST_RATE_LIMIT`)
+would silently become one shared limit for the whole event instead of one per guest.
 
 ## 7. DuckDNS (stable subdomain) + Caddy (HTTPS)
 
