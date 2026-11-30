@@ -6,3 +6,4 @@ models/
 data/
 tests/fixtures/
 .env
+snapmatch2/
