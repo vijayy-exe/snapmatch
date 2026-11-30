@@ -173,6 +173,36 @@ def test_reporting_a_photographer_photo_can_be_unhidden_from_dashboard(db, clien
     assert photo.reported is False
 
 
+def test_shared_album_shows_all_guest_uploads_to_everyone(db, client):
+    from .conftest import make_event, make_photographer
+
+    owner = make_photographer(db, "gu-owner9@test.com")
+    event = make_event(db, owner, shared_album=True)
+    uploader = _make_guest(db, event, "obama2.jpg", "gu-shared-uploader@test.com")
+    other = _make_guest(db, event, "rose_leslie.jpg", "gu-shared-other@test.com")  # doesn't appear in the photo
+
+    _upload(client, uploader.token, "obama.jpg")  # uploader is not in this photo either (different face)
+    matching.process_pending(db)
+    db.commit()
+
+    other_page = client.get(f"/g/{other.token}").text
+    assert "Photo " in other_page or "gallery" in other_page.lower()
+    from .conftest import FIXTURES
+    photo = None
+    for p in db.scalars(select(Photo).where(Photo.event_id == event.id, Photo.source == "guest")).all():
+        photo = p
+    assert photo is not None
+    # not matched to "other" by face, but shared_album should still surface it
+    thumb_resp = client.get(f"/g/{other.token}/p/{photo.id}/thumb")
+    assert thumb_resp.status_code == 200
+
+    # once reported, shared_album must not keep showing it
+    client.post(f"/g/{other.token}/report/{photo.id}")
+    db.expunge_all()
+    hidden_resp = client.get(f"/g/{other.token}/p/{photo.id}/thumb")
+    assert hidden_resp.status_code == 404
+
+
 def test_delete_my_data_can_keep_or_remove_uploads(db, client):
     owner = make_photographer(db, "gu-owner7@test.com")
     event = make_event(db, owner)
