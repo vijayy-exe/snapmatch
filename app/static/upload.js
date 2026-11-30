@@ -4,11 +4,52 @@
   if (!form) return;
   const input = form.querySelector('input[type="file"]');
   const drop = document.getElementById("drop");
+  const preview = document.getElementById("uploadPreview");
   const progress = form.querySelector(".progress");
   const bar = form.querySelector(".bar");
   const ptext = form.querySelector(".ptext");
   const submitBtn = form.querySelector("button");
   const BATCH_SIZE = 5;
+  let selectedFiles = [];
+
+  function renderPreview() {
+    if (!preview) return;
+    preview.innerHTML = "";
+    preview.hidden = selectedFiles.length === 0;
+    selectedFiles.forEach((file, i) => {
+      const fig = document.createElement("figure");
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(file);
+      img.alt = file.name;
+      img.onload = () => URL.revokeObjectURL(img.src);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "preview-remove";
+      remove.setAttribute("aria-label", "Remove " + file.name);
+      remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        selectedFiles.splice(i, 1);
+        renderPreview();
+      });
+      fig.appendChild(img);
+      fig.appendChild(remove);
+      preview.appendChild(fig);
+    });
+    if (preview.previousElementSibling && preview.previousElementSibling.classList.contains("preview-count")) {
+      preview.previousElementSibling.remove();
+    }
+    if (selectedFiles.length) {
+      const count = document.createElement("p");
+      count.className = "small muted preview-count";
+      count.textContent = `${selectedFiles.length} photo${selectedFiles.length === 1 ? "" : "s"} chosen`;
+      preview.before(count);
+    }
+  }
+
+  function setSelectedFiles(files) {
+    selectedFiles = files.filter((f) => f.type.startsWith("image/") || !f.type);
+    renderPreview();
+  }
 
   function chunk(arr, size) {
     const out = [];
@@ -78,12 +119,16 @@
       setProgress(done + errors, files.length, errors);
     }
     submitBtn.disabled = false;
+    selectedFiles = [];
+    renderPreview();
     pollStatus();
   }
 
+  input.addEventListener("change", () => setSelectedFiles(Array.from(input.files)));
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    handleFiles(Array.from(input.files));
+    handleFiles(selectedFiles);
   });
 
   if (drop) {
@@ -98,8 +143,7 @@
     );
     drop.addEventListener("drop", (e) => {
       e.preventDefault();
-      const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
-      if (files.length) handleFiles(files);
+      setSelectedFiles(Array.from(e.dataTransfer.files));
     });
   }
 })();

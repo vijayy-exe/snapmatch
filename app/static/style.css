@@ -180,6 +180,24 @@ button.link.small { font-size: 0.8rem; }
 .drop.dragover { border-color: var(--accent); color: var(--fg); }
 .drop input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
+.upload-preview figure { position: relative; }
+.preview-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  line-height: 18px;
+  text-align: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
 .progress {
   position: relative;
   height: 10px;
@@ -259,6 +277,7 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--bord
 .langtoggle button.link.active { color: var(--fg); font-weight: 700; text-decoration: none; }
 
 .thumb-btn {
+  position: relative;
   display: block;
   width: 100%;
   padding: 0;
@@ -267,6 +286,18 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--bord
   cursor: pointer;
 }
 .thumb-btn img { pointer-events: none; }
+.confidence {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 0.7rem;
+  padding: 2px 6px;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.confidence.muted { background: rgba(0, 0, 0, 0.4); }
 
 .viewer {
   position: fixed;

@@ -15,6 +15,8 @@
       <button type="button" class="thumb-btn" data-index="{{ loop.index0 }}"
               data-full="/g/{{ guest.token }}/p/{{ p.id }}/web" data-dl="/g/{{ guest.token }}/p/{{ p.id }}/original">
         <img loading="lazy" src="/g/{{ guest.token }}/p/{{ p.id }}/thumb" alt="Photo {{ loop.index }}">
+        {% if p.id in confidence %}<span class="confidence">{{ confidence[p.id] }}%</span>
+        {% else %}<span class="confidence muted">Shared</span>{% endif %}
       </button>
       <figcaption>
         <a href="/g/{{ guest.token }}/p/{{ p.id }}/original">Download</a>

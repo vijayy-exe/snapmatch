@@ -23,12 +23,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
+import numpy as np
 from PIL import Image, ImageOps
 
 from . import links, mailer, storage
 from .config import BASE_DIR, settings
 from .db import Event, Face, Guest, Match, Photo, Photographer, Report, get_db, init_db, new_token, utcnow
-from .faces import get_engine, to_bytes
+from .faces import distances, from_bytes, get_engine, to_bytes
 from .matching import Worker, event_stats, match_guest, match_photo
 
 CONSENT_VERSION = "2026-11-v1"
@@ -381,6 +382,14 @@ async def guest_submit(code: str, request: Request, email: str = Form(...), self
         return fail("We could not find a face. Face the camera in good light and try again.")
     face = max(faces, key=lambda f: f.area)  # if friends are in the background, use the biggest face
 
+    others = db.scalars(select(Guest).where(Guest.event_id == event.id, Guest.email != email)).all()
+    if others:
+        other_matrix = np.stack([from_bytes(o.embedding) for o in others])
+        other_dist = distances(face.embedding, other_matrix)
+        if other_dist.min() <= event.match_threshold:
+            return fail("This face is already registered with a different email for this event. "
+                       "If that's you, use that email to get your photos, or ask the photographer for help.")
+
     guest = db.scalar(select(Guest).where(Guest.event_id == event.id, Guest.email == email))
     if guest:  # same person trying again: replace their face and start over
         guest.embedding = to_bytes(face.embedding)
@@ -447,6 +456,17 @@ def my_uploads(db: Session, guest: Guest) -> list[Photo]:
     return db.scalars(select(Photo).where(Photo.uploader_guest_id == guest.id).order_by(Photo.id.desc())).all()
 
 
+def match_confidence(db: Session, guest: Guest) -> dict[int, int]:
+    """How sure the match is for each photo this guest matched, as a 0-100 score:
+    100 at distance 0 (identical), 0 right at the event's match threshold (the cutoff
+    for being shown at all). Photos only visible via the shared album (no Match row for
+    this guest) are not included -- they were not matched to this guest's face at all.
+    """
+    threshold = guest.event.match_threshold
+    rows = db.execute(select(Match.photo_id, Match.distance).where(Match.guest_id == guest.id)).all()
+    return {photo_id: max(0, min(100, round(100 * (1 - dist / threshold)))) for photo_id, dist in rows}
+
+
 @app.get("/g/{token}", response_class=HTMLResponse)
 def gallery(token: str, request: Request, db: Session = Depends(get_db)):
     guest = guest_by_token(token, db)
@@ -455,7 +475,7 @@ def gallery(token: str, request: Request, db: Session = Depends(get_db)):
         guest.last_notified_at = utcnow()
         db.commit()
     return render(request, "gallery.html", guest=guest, event=guest.event, photos=visible_photos(db, guest),
-                  my_uploads=my_uploads(db, guest))
+                  my_uploads=my_uploads(db, guest), confidence=match_confidence(db, guest))
 
 
 def guest_photo_or_404(db: Session, guest: Guest, photo_id: int) -> Photo:

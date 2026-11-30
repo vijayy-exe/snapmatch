@@ -45,7 +45,7 @@ pytest -q
 
 ## Status of the code
 Tasks 1, 2, 3, 4, 5, 6, 8 (Oracle), 9 and 10 from BUILD_PLAN are done and `pytest -q`
-passes (26 tests). The app runs end to end (signup → event → upload → match → guest
+passes (39 tests). The app runs end to end (signup → event → upload → match → guest
 selfie → email → gallery), including HEIC uploads, mobile selfie resize, a full
 screen gallery viewer with Share, a Tamil guest-form toggle, and guest uploads
 (approval queue, shared album, duplicate detection, report/hide/block, "My uploads").
@@ -59,6 +59,16 @@ Choice B (laptop + tunnel) is also done now, as a fallback to Choice A/Oracle if
 capacity is not available: `deploy/laptop.md`, `scripts/run_laptop_tunnel.py`,
 `deploy/gh-pages-redirect/index.html`, and `SNAP_LINK_STYLE=redirect`. Not done: 10's
 physical printing/placement (needs a real printer and venue).
+**Live-testing fixes (30 Nov, found via real use, not just pytest)**: fixed a real
+"database is locked" 500 on guest signup once Gmail SMTP is actually enabled (two
+sessions racing to write `mail_counters` mid-transaction — see `mailer._check_and_record_send`,
+now shares the caller's session). Added: a preview of chosen photos before the
+photographer clicks Upload (`upload.js`/`uploadPreview`); a same-event guest-signup
+guard so one face cannot register under two different emails (`app/main.py`
+`guest_submit`, checked against `event.match_threshold`); a 0-100 confidence badge
+on each gallery photo (`match_confidence` in `app/main.py`, `distance` scaled against
+the event's threshold — 100% at distance 0, 0% right at the cutoff).
+
 **Guest rate limit**: `SNAP_GUEST_RATE_LIMIT` (default 40/hour per IP) replaces an
 earlier hardcoded 8 — tune it based on whether guests are expected on their own
 mobile data or on shared venue WiFi (one shared IP). In the Oracle deploy, uvicorn

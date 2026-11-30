@@ -43,9 +43,10 @@ Scan the QR at the venue, or tap this link, take a selfie, and we'll email you e
   <h2>Upload photos</h2>
   <form id="upload" method="post" action="/dashboard/events/{{ event.id }}/photos" enctype="multipart/form-data">
     <label class="drop" id="drop">
-      <input type="file" name="files" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple required>
+      <input type="file" name="files" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple>
       <span>Choose photos or drop them here (JPEG, PNG, WebP, HEIC, up to 40 MB each)</span>
     </label>
+    <div class="thumbs upload-preview" id="uploadPreview" hidden></div>
     <button class="btn">Upload</button>
     <div class="progress" hidden><div class="bar"></div><span class="ptext"></span></div>
   </form>
