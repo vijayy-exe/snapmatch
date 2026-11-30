@@ -8,4 +8,5 @@ Guests scan a QR, take a selfie, and get a private link to every wedding photo t
 3. [CLAUDE.md](CLAUDE.md): rules and context Claude Code reads automatically
 4. [docs/](docs/README.md): full product docs (PRD, architecture, privacy, costs, roadmap, ideas)
 
-The code in `app/` is an untested draft to start from.
+Most of `app/` is built and tested (`pytest -q`); see CLAUDE.md's "Status of the code"
+for what's done and what's left.
