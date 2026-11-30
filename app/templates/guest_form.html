@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Your photos from {{ event.name }}{% endblock %}
+{% block content %}
+<div class="card narrow">
+  <p class="langtoggle">
+    <button type="button" class="link" data-lang-btn="en">English</button> |
+    <button type="button" class="link" data-lang-btn="ta">தமிழ்</button>
+  </p>
+  <h1 class="i18n" data-en="Get your photos" data-ta="உங்கள் புகைப்படங்களைப் பெறுங்கள்">Get your photos</h1>
+  <p class="lead">{{ event.name }}</p>
+  {% if not event.guests_open %}
+    <p class="alert">The photographer has closed photo requests for this event.</p>
+  {% else %}
+  <form method="post" enctype="multipart/form-data" id="guestform">
+    <label class="selfie">
+      <input type="file" name="selfie" accept="image/*" capture="user" required id="selfie">
+      <img id="preview" alt="" hidden>
+      <span id="selfietext" class="i18n" data-en="Tap to take a selfie" data-ta="செல்ஃபி எடுக்க தட்டவும்">Tap to take a selfie</span>
+    </label>
+    <p class="small muted i18n"
+       data-en="Face the camera, good light, no sunglasses. Only your face is used to find you."
+       data-ta="கேமராவை நேராகப் பார்க்கவும், நல்ல வெளிச்சத்தில் இருக்கவும், கண்ணாடி அணியாதீர்கள். உங்கள் முகம் மட்டும் உங்களைக் கண்டறியப் பயன்படுத்தப்படும்.">
+      Face the camera, good light, no sunglasses. Only your face is used to find you.
+    </p>
+    <label><span class="i18n" data-en="Email" data-ta="மின்னஞ்சல்">Email</span>
+      <input name="email" type="email" required value="{{ email or '' }}" autocomplete="email"></label>
+    <div class="notice small i18n"
+         data-en="We turn your selfie into a face pattern to find you in this event's photos. We do not keep the selfie. Your face pattern and email are deleted when the event photos are removed (after {{ event.retention_days }} days) or whenever you choose &quot;Delete my data&quot;."
+         data-ta="உங்கள் செல்ஃபியை ஒரு முக வடிவமாக மாற்றுகிறோம், இந்த நிகழ்வின் புகைப்படங்களில் உங்களைக் கண்டறிய. செல்ஃபியை நாங்கள் சேமிக்க மாட்டோம். நிகழ்வின் புகைப்படங்கள் அகற்றப்படும்போது ({{ event.retention_days }} நாட்களுக்குப் பிறகு) அல்லது நீங்கள் &quot;எனது தரவை நீக்கு&quot; என்பதைத் தேர்ந்தெடுக்கும்போது உங்கள் முக வடிவமும் மின்னஞ்சலும் நீக்கப்படும்.">
+      We turn your selfie into a face pattern to find you in this event's photos. <b>We do not keep the selfie.</b>
+      Your face pattern and email are deleted when the event photos are removed (after {{ event.retention_days }} days)
+      or whenever you choose "Delete my data".
+    </div>
+    <p class="small"><a href="/privacy" target="_blank" class="i18n" data-en="Full privacy notice" data-ta="முழு தனியுரிமைக் கொள்கை">Full privacy notice</a>.</p>
+    <label class="check"><input type="checkbox" name="consent">
+      <span class="i18n" data-en="I agree to my face being used to find my photos from this event."
+            data-ta="இந்த நிகழ்விலிருந்து எனது புகைப்படங்களைக் கண்டறிய எனது முகம் பயன்படுத்தப்படுவதற்கு நான் ஒப்புக்கொள்கிறேன்.">
+        I agree to my face being used to find my photos from this event.
+      </span>
+    </label>
+    <label class="check"><input type="checkbox" name="adult">
+      <span class="i18n" data-en="I am 18 or older." data-ta="எனக்கு 18 வயது அல்லது அதற்கு மேல்.">I am 18 or older.</span>
+    </label>
+    <button class="btn wide i18n" id="go" data-en="Find my photos" data-ta="என் புகைப்படங்களைக் கண்டுபிடி">Find my photos</button>
+  </form>
+  {% endif %}
+</div>
+<p class="small muted" style="margin-top:10px">Tamil text: machine translated, to be checked by a native speaker.</p>
+<script>
+// Client-side resize: shrink the selfie to 1280px max side, JPEG quality 0.85, before
+// upload, since guests are often on slow mobile data. If the browser does not support
+// any of the APIs used here, the original file is kept and uploaded as-is.
+async function resizeImage(file, maxSide, quality) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    let w = bitmap.width, h = bitmap.height;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    if (scale < 1) { w = Math.round(w * scale); h = Math.round(h * scale); }
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, w, h);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (!blob) return file;
+    return new File([blob], 'selfie.jpg', { type: 'image/jpeg' });
+  } catch (e) {
+    return file;
+  }
+}
+
+const f = document.getElementById('selfie'), pv = document.getElementById('preview'), t = document.getElementById('selfietext');
+if (f) {
+  f.addEventListener('change', async () => {
+    const x = f.files[0];
+    if (!x) return;
+    pv.src = URL.createObjectURL(x);
+    pv.hidden = false;
+    t.dataset.en = 'Tap to retake';
+    t.dataset.ta = 'மீண்டும் எடுக்க தட்டவும்';
+    t.textContent = document.documentElement.lang === 'ta' ? t.dataset.ta : t.dataset.en;
+    const resized = await resizeImage(x, 1280, 0.85);
+    if (resized !== x) {
+      try {
+        const dt = new DataTransfer();
+        dt.items.add(resized);
+        f.files = dt.files;
+      } catch (e) { /* DataTransfer not supported here; the original file still uploads fine */ }
+    }
+  });
+  document.getElementById('guestform').addEventListener('submit', () => {
+    const b = document.getElementById('go');
+    b.disabled = true;
+    b.textContent = document.documentElement.lang === 'ta' ? 'தேடுகிறோம்...' : 'Finding your photos...';
+  });
+}
+
+// Language toggle: swap every [data-en]/[data-ta] node's text, remembered for this visit.
+(function () {
+  const nodes = document.querySelectorAll('.i18n');
+  function setLang(lang) {
+    document.documentElement.lang = lang;
+    nodes.forEach((el) => { el.textContent = el.dataset[lang] || el.dataset.en; });
+    document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.langBtn === lang);
+    });
+    try { sessionStorage.setItem('snapmatch-lang', lang); } catch (e) {}
+  }
+  document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => setLang(btn.dataset.langBtn));
+  });
+  let initial = 'en';
+  try { initial = sessionStorage.getItem('snapmatch-lang') || 'en'; } catch (e) {}
+  setLang(initial);
+})();
+</script>
+{% endblock %}

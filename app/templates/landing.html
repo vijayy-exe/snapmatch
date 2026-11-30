@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>Every guest gets their own photos.</h1>
+  <p>Upload your event photos. Guests scan a QR, take a selfie, and get a private link to every photo they are in. No app needed.</p>
+  {% if user_id %}<a class="btn" href="/dashboard">Go to my events</a>
+  {% else %}<a class="btn" href="/signup">Create a photographer account</a> <a class="btn ghost" href="/login">Log in</a>{% endif %}
+</section>
+<section class="steps">
+  <div><b>1. Upload</b><p>Drop in photos during or after the event.</p></div>
+  <div><b>2. Scan</b><p>Guests scan the QR in the hall and take a selfie.</p></div>
+  <div><b>3. Receive</b><p>Each guest gets an email with only their photos.</p></div>
+</section>
+{% endblock %}

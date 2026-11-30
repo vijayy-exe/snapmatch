@@ -1,0 +1,23 @@
+[Unit]
+Description=SnapMatch (FastAPI + uvicorn)
+After=network.target
+
+[Service]
+Type=simple
+User=snapmatch
+WorkingDirectory=/opt/snapmatch
+EnvironmentFile=/opt/snapmatch/.env
+# One worker: the matching worker thread lives inside this one process.
+# Running more than one uvicorn worker would start it more than once.
+ExecStart=/opt/snapmatch/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+
+# Light sandboxing. Loosen if something under these breaks.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/snapmatch/data
+
+[Install]
+WantedBy=multi-user.target
