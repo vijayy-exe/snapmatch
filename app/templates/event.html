@@ -57,9 +57,18 @@ Scan the QR at the venue, or tap this link, take a selfie, and we'll email you e
   {% for p in photos %}
     <figure>
       <a href="/dashboard/photos/{{ p.id }}/web" target="_blank"><img loading="lazy" src="/dashboard/photos/{{ p.id }}/thumb" alt=""></a>
-      <figcaption>{% if p.status == "done" %}{{ p.face_count }} face{{ "" if p.face_count == 1 else "s" }}{% elif p.status == "failed" %}<span class="bad">failed</span>{% else %}processing{% endif %}
+      <figcaption>
+        {% if p.reported %}<span class="bad">reported</span>
+        {% elif p.status == "done" %}{{ p.face_count }} face{{ "" if p.face_count == 1 else "s" }}
+        {% elif p.status == "failed" %}<span class="bad">failed</span>
+        {% else %}processing{% endif %}
         <form method="post" action="/dashboard/events/{{ event.id }}/photos/{{ p.id }}/delete" class="inline" onsubmit="return confirm('Delete this photo?')"><button class="link small">delete</button></form>
       </figcaption>
+      {% if p.reported %}
+      <figcaption>
+        <form method="post" action="/dashboard/events/{{ event.id }}/photos/{{ p.id }}/hide" class="inline"><button class="link small">unhide</button></form>
+      </figcaption>
+      {% endif %}
     </figure>
   {% else %}<p class="muted">No photos yet.</p>{% endfor %}
   </div>

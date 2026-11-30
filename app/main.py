@@ -266,9 +266,9 @@ def delete_photo(event_id: int, photo_id: int, user: Photographer = Depends(curr
     return RedirectResponse(f"/dashboard/events/{event.id}", 303)
 
 
-def owned_guest_photo(event: Event, photo_id: int, db: Session) -> Photo:
+def owned_event_photo(event: Event, photo_id: int, db: Session) -> Photo:
     photo = db.get(Photo, photo_id)
-    if not photo or photo.event_id != event.id or photo.source != "guest":
+    if not photo or photo.event_id != event.id:
         raise HTTPException(404)
     return photo
 
@@ -277,7 +277,9 @@ def owned_guest_photo(event: Event, photo_id: int, db: Session) -> Photo:
 def approve_photo(event_id: int, photo_id: int, user: Photographer = Depends(current_user),
                   db: Session = Depends(get_db)):
     event = owned_event(event_id, user, db)
-    photo = owned_guest_photo(event, photo_id, db)
+    photo = owned_event_photo(event, photo_id, db)
+    if photo.source != "guest":
+        raise HTTPException(404)  # only guest uploads go through approval
     photo.approved = True
     db.flush()
     match_photo(db, photo)
@@ -286,10 +288,12 @@ def approve_photo(event_id: int, photo_id: int, user: Photographer = Depends(cur
 
 
 @app.post("/dashboard/events/{event_id}/photos/{photo_id}/hide")
-def hide_guest_photo(event_id: int, photo_id: int, user: Photographer = Depends(current_user),
-                     db: Session = Depends(get_db)):
+def hide_photo(event_id: int, photo_id: int, user: Photographer = Depends(current_user),
+              db: Session = Depends(get_db)):
+    """Toggle a report takedown. A guest can report any visible photo (see /g/{token}/report),
+    photographer or guest sourced, so this has to work on either."""
     event = owned_event(event_id, user, db)
-    photo = owned_guest_photo(event, photo_id, db)
+    photo = owned_event_photo(event, photo_id, db)
     photo.reported = not photo.reported  # toggle: hide, or un-hide
     db.commit()
     return RedirectResponse(f"/dashboard/events/{event.id}", 303)

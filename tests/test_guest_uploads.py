@@ -142,6 +142,37 @@ def test_upload_limit_is_enforced(db, client):
     assert count == 1
 
 
+def test_reporting_a_photographer_photo_can_be_unhidden_from_dashboard(db, client):
+    from .conftest import add_photo, make_event, make_photographer
+
+    owner = make_photographer(db, "gu-owner8@test.com")
+    event = make_event(db, owner)
+    photo = add_photo(db, event, "obama.jpg")
+    matching.process_pending(db)
+    db.commit()
+
+    reporter = _make_guest(db, event, "obama2.jpg", "gu-reporter2@test.com")
+    matching.match_guest(db, reporter)
+    db.commit()
+    assert photo.id in {m.photo_id for m in reporter.matches}
+
+    resp = client.post(f"/g/{reporter.token}/report/{photo.id}")
+    assert resp.status_code == 200
+    db.expunge_all()
+    photo = db.get(Photo, photo.id)
+    assert photo.reported is True
+
+    client.post("/login", data={"email": "gu-owner8@test.com", "password": "testpass123"})
+    page = client.get(f"/dashboard/events/{event.id}")
+    assert "reported" in page.text
+
+    unhide = client.post(f"/dashboard/events/{event.id}/photos/{photo.id}/hide")
+    assert unhide.status_code == 200
+    db.expunge_all()
+    photo = db.get(Photo, photo.id)
+    assert photo.reported is False
+
+
 def test_delete_my_data_can_keep_or_remove_uploads(db, client):
     owner = make_photographer(db, "gu-owner7@test.com")
     event = make_event(db, owner)
