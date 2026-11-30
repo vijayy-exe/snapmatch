@@ -3,6 +3,7 @@ tunnel (docs/11 architecture rule 1) -- it must never serve an admin route."""
 from __future__ import annotations
 
 import io
+import logging
 import re
 import zipfile
 from contextlib import asynccontextmanager
@@ -14,17 +15,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import mailer
+from .. import mailer, pool
 from .. import storage as storage_mod
 from ..config import BASE_DIR, settings
 from ..db import Event, Guest, Match, Photo, get_db, init_db, new_token, utcnow
-from ..faces import get_engine, to_bytes
 from ..matching import match_guest
 from ..web import rate_limit, render
 
 CONSENT_VERSION = "2026-11-v1"
 MAX_SELFIE_BYTES = 12 * 1024 * 1024
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+log = logging.getLogger("snapmatch.guest")
 
 
 @asynccontextmanager
@@ -56,7 +57,9 @@ async def guest_submit(public_id: str, request: Request, email: str = Form(...),
     event = open_event(public_id, db)
     rate_limit(request, "guest", 8, 3600)
 
-    def fail(msg: str):
+    def fail(msg: str, reason: str = ""):
+        if reason:
+            log.info("selfie rejected for event %s: %s", event.id, reason)
         return render(request, "guest_form.html", 400, event=event, error=msg, email=email)
 
     if not event.guests_open:
@@ -70,18 +73,26 @@ async def guest_submit(public_id: str, request: Request, email: str = Form(...),
     if len(data) > MAX_SELFIE_BYTES:
         return fail("That photo is too large. Please try again.")
     try:
-        faces = get_engine().detect_bytes(data)  # selfie stays in memory only
+        result = await pool.detect_selfie(data)  # selfie stays in memory only
     except Exception:  # noqa: BLE001
         return fail("We could not read that photo. Please take a new selfie.")
     finally:
         del data
-    if not faces:
-        return fail("We could not find a face. Face the camera in good light and try again.")
-    face = max(faces, key=lambda f: f.area)  # if friends are in the background, use the biggest face
+
+    # docs/14 "Matching rules": exactly one face, big enough, sharp enough -- reject
+    # rather than guess (the v1 draft took the largest face when there were several).
+    if result.faces_found == 0:
+        return fail("We could not see a face. Try again in better light, facing the camera.", "no_face")
+    if result.faces_found > 1:
+        return fail("We found more than one face. Take a selfie with just you.", "many_faces")
+    if result.height_px < settings.selfie_min_face_px:
+        return fail("Move a little closer to the camera.", "too_small")
+    if result.blur_score < settings.selfie_min_sharpness:
+        return fail("Move a little closer to the camera.", "blurry")
 
     guest = db.scalar(select(Guest).where(Guest.event_id == event.id, Guest.email == email))
     if guest:  # same person trying again: replace their face and start over
-        guest.embedding = to_bytes(face.embedding)
+        guest.embedding = result.embedding
         guest.token = new_token()
         guest.consented_at = utcnow()
         guest.consent_text_version = CONSENT_VERSION
@@ -89,7 +100,7 @@ async def guest_submit(public_id: str, request: Request, email: str = Form(...),
         for m in list(guest.matches):
             db.delete(m)
     else:
-        guest = Guest(event_id=event.id, email=email, embedding=to_bytes(face.embedding),
+        guest = Guest(event_id=event.id, email=email, embedding=result.embedding,
                       consent_text_version=CONSENT_VERSION)
         db.add(guest)
     try:

@@ -8,6 +8,7 @@ pillow>=10.0
 numpy>=1.26
 qrcode>=7.4
 dlib-bin>=19.24
+certifi>=2024.2.2
 alembic>=1.13
 pytest>=8.0
 httpx>=0.27

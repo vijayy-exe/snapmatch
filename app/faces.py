@@ -79,3 +79,25 @@ def distances(query: np.ndarray, matrix: np.ndarray) -> np.ndarray:
     if matrix.size == 0:
         return np.zeros(0, dtype=np.float32)
     return np.linalg.norm(matrix - query, axis=1)
+
+
+def face_crop(image: Image.Image, box: tuple[int, int, int, int]) -> np.ndarray:
+    """Grayscale pixel array for one face's box, clipped to the image bounds."""
+    w, h = image.size
+    left, top, right, bottom = box
+    left, top = max(0, left), max(0, top)
+    right, bottom = min(w, right), min(h, bottom)
+    return np.asarray(image.convert("L").crop((left, top, right, bottom)), dtype=np.float32)
+
+
+def blur_score(crop: np.ndarray) -> float:
+    """Variance of the Laplacian of a grayscale crop (NumPy only, no OpenCV/scipy): a
+    standard, cheap blur measure -- sharp edges give a high variance, a blurry/flat
+    image a low one. docs/14 "Matching rules" / docs/16 B7 use this for the selfie
+    sharpness check. The 3x3 Laplacian kernel [[0,1,0],[1,-4,1],[0,1,0]] is applied by
+    slicing instead of convolving, which is equivalent and much faster in NumPy."""
+    if crop.shape[0] < 3 or crop.shape[1] < 3:
+        return 0.0
+    center = crop[1:-1, 1:-1]
+    laplacian = (-4 * center + crop[:-2, 1:-1] + crop[2:, 1:-1] + crop[1:-1, :-2] + crop[1:-1, 2:])
+    return float(laplacian.var())

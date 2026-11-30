@@ -1,0 +1,129 @@
+"""Face detection/embedding in a process pool (docs/11 architecture rule 2), so it uses
+every core and never blocks a web request.
+
+Two pools, not one: a one-process pool reserved for selfies, and a (cpu_count - 2, at
+least 1) pool for indexing photos. A selfie landing while thousands of photos are
+queued still gets its own free process immediately, rather than waiting in line behind
+them -- this is the "keep at least one process free for selfies" option docs/11 allows.
+Workers only compute (return embeddings/boxes/scores); the main process is the only one
+that writes to SQLite, in app/matching.py.
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import os
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+
+from PIL import Image, ImageOps
+
+from .config import settings
+from .faces import blur_score, face_crop, get_engine, to_bytes
+
+_photo_pool: ProcessPoolExecutor | None = None
+_selfie_pool: ProcessPoolExecutor | None = None
+
+
+def _worker_init() -> None:
+    # Load the dlib models once per worker process, not once per task.
+    get_engine()
+
+
+def pool_sizes() -> tuple[int, int]:
+    """(photo_workers, selfie_workers). Total is max(1, cpu_count - 1) the way docs/11
+    specifies it, except selfies always get their own process even on a 1-2 core
+    machine, where that means running one more process than the formula's total rather
+    than leaving the photo pool with zero workers."""
+    if settings.face_pool_workers:
+        total = settings.face_pool_workers
+    else:
+        total = max(1, (os.cpu_count() or 2) - 1)
+    selfie_workers = 1
+    photo_workers = max(1, total - 1)
+    return photo_workers, selfie_workers
+
+
+def _ensure_pools() -> tuple[ProcessPoolExecutor, ProcessPoolExecutor]:
+    global _photo_pool, _selfie_pool
+    if _photo_pool is None or _selfie_pool is None:
+        photo_workers, selfie_workers = pool_sizes()
+        _photo_pool = ProcessPoolExecutor(max_workers=photo_workers, initializer=_worker_init)
+        _selfie_pool = ProcessPoolExecutor(max_workers=selfie_workers, initializer=_worker_init)
+    return _photo_pool, _selfie_pool
+
+
+def shutdown() -> None:
+    global _photo_pool, _selfie_pool
+    if _photo_pool:
+        _photo_pool.shutdown(wait=True, cancel_futures=True)
+        _photo_pool = None
+    if _selfie_pool:
+        _selfie_pool.shutdown(wait=True, cancel_futures=True)
+        _selfie_pool = None
+
+
+@dataclass
+class PhotoFace:
+    embedding: bytes
+    box: tuple[int, int, int, int]
+
+
+@dataclass
+class SelfieResult:
+    faces_found: int
+    embedding: bytes | None = None
+    box: tuple[int, int, int, int] | None = None
+    height_px: int = 0
+    blur_score: float = 0.0
+
+
+def _detect_photo_task(path: str) -> list[PhotoFace]:
+    """Runs in a worker process."""
+    image = Image.open(path)
+    faces = get_engine().detect(image)
+    return [PhotoFace(to_bytes(f.embedding), f.box) for f in faces]
+
+
+def _detect_selfie_task(data: bytes) -> SelfieResult:
+    """Runs in a worker process. Only ever returns a face when there is exactly one --
+    docs/14: 'reject rather than guess the largest' when more than one face is found."""
+    image = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    faces = get_engine().detect(image)
+    if len(faces) != 1:
+        return SelfieResult(faces_found=len(faces))
+    face = faces[0]
+    left, top, right, bottom = face.box
+    height_px = max(0, bottom - top)
+    crop = face_crop(image, face.box)
+    return SelfieResult(faces_found=1, embedding=to_bytes(face.embedding), box=face.box,
+                        height_px=height_px, blur_score=blur_score(crop))
+
+
+async def detect_selfie(data: bytes) -> SelfieResult:
+    _, selfie_pool = _ensure_pools()
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(selfie_pool, _detect_selfie_task, data)
+
+
+async def detect_photo_async(path: str) -> list[PhotoFace]:
+    photo_pool, _ = _ensure_pools()
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(photo_pool, _detect_photo_task, path)
+
+
+def submit_photo(path: str):
+    """Non-blocking: returns a concurrent.futures.Future right away. Submit every photo
+    in a batch with this *before* reading any .result(), so they actually run in
+    parallel across photo_workers processes -- submitting one and immediately blocking
+    on its result (as detect_photo_sync does) defeats the whole point of a multi-worker
+    pool, since nothing else gets dispatched while you wait."""
+    photo_pool, _ = _ensure_pools()
+    return photo_pool.submit(_detect_photo_task, path)
+
+
+def detect_photo_sync(path: str) -> list[PhotoFace]:
+    """Blocking, one photo at a time -- for callers that only have one photo (tests,
+    a single retry). app/matching.py's batch path uses submit_photo directly instead,
+    so a backlog actually uses every photo worker at once."""
+    return submit_photo(path).result()

@@ -11,14 +11,13 @@ import time
 from datetime import timedelta
 
 import numpy as np
-from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import mailer, storage
+from . import mailer, pool, storage
 from .config import settings
 from .db import Event, Face, Guest, Match, Photo, SessionLocal, utcnow
-from .faces import distances, from_bytes, get_engine, to_bytes
+from .faces import distances, from_bytes
 
 log = logging.getLogger("snapmatch.worker")
 
@@ -64,29 +63,56 @@ def _add_matches(db: Session, guest_id: int, best: dict[int, float]) -> int:
     return added
 
 
-def process_photo(db: Session, photo: Photo) -> None:
-    try:
-        path = storage.photo_path(photo.event_id, photo.storage_key, "original")
-        found = get_engine().detect(Image.open(path))
-        for f in found:
-            db.add(Face(photo_id=photo.id, event_id=photo.event_id, embedding=to_bytes(f.embedding),
-                        box=",".join(map(str, f.box))))
-        photo.face_count = len(found)
-        photo.status = "done"
-        db.flush()
-        db.refresh(photo)
-        match_photo(db, photo)
-    except Exception as exc:  # noqa: BLE001
-        log.exception("photo %s failed", photo.id)
-        photo.status = "failed"
-        photo.error = str(exc)[:500]
+def _apply_detection_result(db: Session, photo: Photo, found: list) -> None:
+    for f in found:
+        db.add(Face(photo_id=photo.id, event_id=photo.event_id, embedding=f.embedding,
+                    box=",".join(map(str, f.box))))
+    photo.face_count = len(found)
+    photo.status = "done"
+    db.flush()
+    db.refresh(photo)
+    match_photo(db, photo)
+
+
+def _mark_failed(db: Session, photo: Photo, exc: Exception) -> None:
+    log.exception("photo %s failed", photo.id)
+    # Undo this attempt's own Face inserts (flushed, not yet committed) before
+    # recording the failure -- otherwise a later retry of a "failed" photo detects
+    # faces again and adds a second, duplicate set on top of the first (docs/16 B9).
+    db.rollback()
+    photo.status = "failed"
+    photo.error = str(exc)[:500]
     db.commit()
 
 
+def process_photo(db: Session, photo: Photo) -> None:
+    """One photo, blocking. For tests and single retries -- see process_pending for the
+    batch path that actually uses every photo-pool worker at once."""
+    try:
+        path = storage.photo_path(photo.event_id, photo.storage_key, "original")
+        found = pool.detect_photo_sync(str(path))  # runs in the face process pool
+        _apply_detection_result(db, photo, found)
+        db.commit()
+    except Exception as exc:  # noqa: BLE001
+        _mark_failed(db, photo, exc)
+
+
 def process_pending(db: Session, limit: int = 20) -> int:
+    """Submits every pending photo to the pool *before* waiting on any of them, so a
+    backlog is spread across all photo workers at once (docs/11 architecture rule 2) --
+    submitting and blocking one at a time would only ever use one core, no matter how
+    many workers the pool has."""
     photos = db.scalars(select(Photo).where(Photo.status == "pending").order_by(Photo.id).limit(limit)).all()
-    for p in photos:
-        process_photo(db, p)
+    if not photos:
+        return 0
+    jobs = [(p, pool.submit_photo(str(storage.photo_path(p.event_id, p.storage_key, "original")))) for p in photos]
+    for p, future in jobs:
+        try:
+            found = future.result()
+            _apply_detection_result(db, p, found)
+            db.commit()
+        except Exception as exc:  # noqa: BLE001
+            _mark_failed(db, p, exc)
     return len(photos)
 
 

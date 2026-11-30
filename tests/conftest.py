@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import ssl
 import sys
 import tempfile
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -32,6 +34,36 @@ from app.db import init_db  # noqa: E402
 from app.guest.app import app as guest_app  # noqa: E402
 
 init_db()
+
+FIXTURES = ROOT / "tests" / "fixtures"
+FIXTURE_URLS = {
+    "obama.jpg": "https://raw.githubusercontent.com/ageitgey/face_recognition/master/examples/obama.jpg",
+    "obama2.jpg": "https://raw.githubusercontent.com/ageitgey/face_recognition/master/examples/obama2.jpg",
+    "biden.jpg": "https://raw.githubusercontent.com/ageitgey/face_recognition/master/examples/biden.jpg",
+    "two_people.jpg": "https://raw.githubusercontent.com/ageitgey/face_recognition/master/examples/two_people.jpg",
+}
+
+
+def _ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+def _ensure_fixtures() -> None:
+    FIXTURES.mkdir(parents=True, exist_ok=True)
+    ctx = _ssl_context()
+    for name, url in FIXTURE_URLS.items():
+        path = FIXTURES / name
+        if path.exists():
+            continue
+        with urllib.request.urlopen(url, timeout=30, context=ctx) as resp:
+            path.write_bytes(resp.read())
+
+
+_ensure_fixtures()
 
 
 def pytest_sessionfinish(session, exitstatus) -> None:

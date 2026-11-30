@@ -1,4 +1,40 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2)
+
+## T2 (Face process pool and selfie checks) -- done, 30 Nov 2026
+Face detection runs in two `ProcessPoolExecutor` pools (`app/pool.py`): one process
+always reserved for selfies, the rest (`max(1, cpu_count - 1) - 1`, minimum 1) for
+indexing -- on this 8-core Mac that's 1 + 6 = 7 worker processes. `app/matching.py`'s
+`process_pending` submits every pending photo to the pool *before* reading any result,
+so a backlog actually spreads across every indexing worker; the original code
+(inherited from T1) submitted and blocked on photos one at a time, which would have
+used only one core no matter how large the pool was -- fixed as part of this task,
+not after.
+
+Verified live: uploaded 200 photos, confirmed 7 `multiprocessing-fork` processes
+running (`ps aux`) while indexing, and a selfie submitted mid-backlog (74 of 200 still
+pending) returned in 0.32 s -- comfortably inside the "under 2 s while 200 photos
+index" target. All 200 indexed with 0 failures.
+
+Selfie checks per docs/14: exactly one face (reject otherwise, not "take the
+largest" as T1/v1 did), minimum face height (`SNAP_SELFIE_MIN_FACE`, default 120px),
+and a blur check (variance of Laplacian on the face crop only, pure NumPy, no
+OpenCV/scipy -- `app/faces.py::blur_score`) against `SNAP_SELFIE_MIN_SHARPNESS`
+(default 60). Each failure mode is distinguishable (`no_face`, `many_faces`,
+`too_small`, `blurry`) and shows the exact doc 13 G2 copy. `Image.MAX_IMAGE_PIXELS`
+is capped at 120 MP (`app/__init__.py`), with Pillow's warn-only behavior under 2x the
+cap turned into a hard error too, so an oversized or corrupt file is always caught and
+marked `failed` with a reason rather than risking a memory blowup.
+
+**Real bug found and fixed by the required crash-recovery test**
+(`tests/test_indexing_recovery.py`): the inherited `process_photo` always called
+`db.commit()` at the end regardless of whether the `try` block raised, so if an error
+happened *after* the Face rows were flushed (but the code path then threw later, e.g.
+in matching), those already-flushed Face inserts still got committed alongside the
+"failed" status -- a later retry of that "failed" photo would detect faces again and
+add a *second*, duplicate set on top. Fixed by rolling back the failed attempt's own
+flush before recording the failure, so a retry always starts from zero Face rows for
+that photo. Caught before this ever shipped, exactly because T2 asked for a test like
+this rather than trusting the design by inspection.
 
 ## T1 (Foundations) -- done, 30 Nov 2026
 Two FastAPI apps (`app/guest/app.py`, `app/admin/app.py`), each with its own lifespan
@@ -27,11 +63,11 @@ address (`app/templates/event.html`), and `Guest.email` is schema-nullable (the
 guest form itself still asks for it today -- the full optional-email flow on
 G4/G8 is T4/T9's job, not T1's).
 
-**Deliberately not done in T1** (later tasks, not regressions): guest token still
-lives in the URL path, not the fragment (T4/T5); selfie still takes the largest
-face instead of rejecting multiple faces (T2); no process pool yet (T2); no
-design system, i18n, or htmx (T3); image sizes are still 2048/480 not 1600/400
-(T5); no relay, tunnel manager, or packaging (T8/T12+); no benchmarks (T7).
+**Deliberately not done in T1** (later tasks, not regressions, and T2 has since done
+the selfie-checks/process-pool ones): guest token still lives in the URL path, not
+the fragment (T4/T5); no design system, i18n, or htmx (T3); image sizes are still
+2048/480 not 1600/400 (T5); no relay, tunnel manager, or packaging (T8/T12+); no
+benchmarks (T7).
 
 ---
 

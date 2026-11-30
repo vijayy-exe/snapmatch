@@ -11,6 +11,7 @@ import logging
 
 import uvicorn
 
+from . import pool
 from .admin.app import app as admin_app
 from .config import settings
 from .db import init_db
@@ -39,6 +40,7 @@ async def _serve() -> None:
     finally:
         if worker:
             worker.stop()
+        pool.shutdown()
 
 
 def run() -> None:
