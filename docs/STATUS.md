@@ -1,4 +1,49 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11)
+
+## T10 (Family test and threshold) -- blocked on real consent data, not done, 1 Dec 2026
+T10's own task prompt is explicit: **"You: collect 15+ relatives' selfies and
+200+ labelled photos with their consent."** That data (docs/16 D1) does not
+exist anywhere in this repo or environment, and nothing here can create it --
+it has to be real people's real, consented photos. `bench/accuracy_eval.py`
+(written and smoke-tested in T7) is ready to run the moment
+`bench/data/family/labels.csv` plus `selfies/` and `photos/` exist (see
+`bench/README.md`'s layout, or pass `--data bench/data/family` to match
+BUILD_PLAN's exact wording). Nothing else about T10 -- a chosen threshold, a
+minimum selfie face size, a sharpness cutoff, the docs/16 precision/recall row
+-- can be decided honestly without that real run. **Fabricating a threshold
+recommendation from no data would be worse than leaving it undone.**
+
+## T11 (Rehearsal and freeze) -- partially done, 1 Dec 2026
+**What was run for real**: `bench/load_guests.py` profiles **M** (150 guests
+over 5 min) and **Burst** (60 guests in 60s) against this Mac directly
+(127.0.0.1) -- both pass every docs/16 B4 line with real numbers (0% errors, 0
+`429`s, selfie p95 638ms/1,119ms, feed p95 under 3ms;
+`bench/results/rehearsal-local-*-2026-12-01/`). This is real evidence the app
+itself handles the load T11 asks for.
+
+**What could not be run here**: T11's prompt says "through the real tunnel" --
+this sandboxed environment's network cannot reliably resolve a
+freshly-created `*.trycloudflare.com` subdomain (confirmed directly with
+`curl`/`dig`, independent of any of this app's own code), so the
+tunnel-specific half of the load test needs to run on the real wedding
+laptop's real network, not here. The same applies to B8 (phone tests at a
+venue-like hall) and "generate the final poster and table cards" -- O6/O8
+already produce a poster and cards for any event (T6), but there is no real
+wedding event with final branding entered yet to generate *the final* ones
+from.
+
+**What was written**: `docs/RUNBOOK.md` -- start-up steps, what to check before
+guests arrive, and concrete recovery steps for every failure mode T11 names
+(tunnel fails, laptop restarts/crashes, disk fills, venue has no internet/LAN
+mode fallback), plus an after-the-event checklist. This needed no real data,
+so it's fully done.
+
+**Not done, and deliberately not done without being asked**: tagging
+`v0.9-wedding`. docs/18's own roadmap ties that tag to the **20 Jan 2027 code
+freeze** decision point, which hasn't arrived and isn't something to pre-empt
+just because the code itself is far along -- that's a real milestone the user
+should trigger explicitly when they're actually ready to stop making changes,
+not something to do as a matter of course while working through the task list.
 
 ## T9 (Optional email) -- done except real Gmail delivery, 2 Dec 2026
 Implements docs/14 "Email as an optional extra" end to end. SMTP settings

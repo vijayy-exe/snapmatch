@@ -113,8 +113,8 @@ The dashboard should warn at 90% disk and before import when the folder size exc
 | Photos indexed per minute (default settings, N minus 1 processes) | TBD | TBD | TBD |
 | Time to index 3,000 photos | TBD | TBD | TBD |
 | Selfie p95, idle / while indexing | TBD | TBD | TBD |
-| Max guests (B4 profile) with errors under 0.5%, local | TBD | TBD | TBD |
-| Max guests with errors under 0.5%, through tunnel | TBD | TBD | TBD |
+| Max guests (B4 profile) with errors under 0.5%, local | M and Burst pass (not yet tried past L, see T11 note above) | TBD | TBD |
+| Max guests with errors under 0.5%, through tunnel | TBD -- needs the real network, see T11 note above | TBD | TBD |
 | Upload to guest p95, backlog under 100 | TBD | TBD | TBD |
 | Peak memory, all processes | TBD | TBD | TBD |
 | Disk used per 1,000 photos | TBD | TBD | TBD |
@@ -146,6 +146,18 @@ would be a fabricated capacity claim, not a measurement. What's genuinely done:
 - **B6, B7, B8** are written and (B6, B7) smoke-tested the same way, but are not
   due yet per the "When to run" table below (B6: before each release; B7 needs
   D1; B8 needs real phones at a venue).
+
+**Status (T11, 1 Dec 2026)**: real B4 numbers, local only -- profile M (150
+guests over 5 min) and Burst (60 guests in 60s) both ran against this Mac
+directly (127.0.0.1, no tunnel): 0% errors, 0 `429`s, selfie p95 638ms (M) /
+1,119ms (Burst), feed p95 under 3ms, both comfortably inside the pass lines
+(`bench/results/rehearsal-local-*-2026-12-01/`). **"Through the tunnel" could
+not be measured in this environment**: this sandbox's network cannot reliably
+resolve a freshly-created `*.trycloudflare.com` subdomain (confirmed with
+plain `curl`/`dig`, not just this app's code -- sometimes resolves, usually
+doesn't, independent of the SSL fix in T8), so the tunnel-specific part of B4
+(and the rest of T11's "through the tunnel" requirement) needs to be run for
+real on the actual wedding laptop's actual network, not here.
 
 **Next step**: drop 2,000+ JPEGs into `bench/data/volume/` (D2) and set up D1
 (selfies + labelled photos) per `bench/README.md`, then re-run B1, B3, B4, B5 for
