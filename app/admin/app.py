@@ -3,6 +3,8 @@ binds to 127.0.0.1 only (docs/11 architecture rule 1)."""
 from __future__ import annotations
 
 import io
+import os
+import shutil
 from contextlib import asynccontextmanager
 
 import qrcode
@@ -13,13 +15,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import links, seq, storage
+from .. import importing, links, rate, storage
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
 from ..web import rate_limit, render
 
 MAX_UPLOAD_BYTES = 40 * 1024 * 1024
+DISK_WARNING_FRACTION = 0.90
+DISK_REFUSE_FREE_BYTES = 200 * 1024 * 1024  # under 200MB free: refuse rather than risk corruption
 
 
 @asynccontextmanager
@@ -91,13 +95,14 @@ def logout(request: Request):
     return RedirectResponse("/", 303)
 
 
-# ---------- organiser dashboard ----------
+# ---------- shared helpers ----------
 def event_stats(db: Session, event: Event) -> dict:
     by_status = dict(db.execute(select(Photo.status, func.count()).where(Photo.event_id == event.id)
                                 .group_by(Photo.status)).all())
+    pending = by_status.get("pending", 0)
     return {
         "photos": sum(by_status.values()),
-        "pending": by_status.get("pending", 0),
+        "pending": pending,
         "failed": by_status.get("failed", 0),
         "faces": db.scalar(select(func.count()).select_from(Face).where(Face.event_id == event.id)) or 0,
         "guests": db.scalar(select(func.count()).select_from(Guest).where(Guest.event_id == event.id)) or 0,
@@ -105,6 +110,10 @@ def event_stats(db: Session, event: Event) -> dict:
                               .where(Guest.event_id == event.id, Guest.verified_at.is_not(None))) or 0,
         "matches": db.scalar(select(func.count()).select_from(Match).join(Guest)
                              .where(Guest.event_id == event.id)) or 0,
+        "guests_with_matches": db.scalar(select(func.count(func.distinct(Match.guest_id))).select_from(Match)
+                                         .join(Guest).where(Guest.event_id == event.id)) or 0,
+        "rate_per_minute": rate.photos_per_minute(),
+        "eta_seconds": rate.eta_seconds(pending),
     }
 
 
@@ -115,11 +124,35 @@ def event_or_404(event_id: int, db: Session) -> Event:
     return event
 
 
+def disk_status() -> dict:
+    try:
+        usage = shutil.disk_usage(settings.data_dir)
+    except OSError:
+        return {"fraction": None, "free_bytes": None}
+    return {"fraction": usage.used / usage.total if usage.total else None, "free_bytes": usage.free}
+
+
+def system_health() -> dict:
+    load = None
+    try:
+        load = os.getloadavg()[0]  # 1-minute load average; not available on Windows
+    except (OSError, AttributeError):
+        pass
+    cpu_count = os.cpu_count() or 1
+    return {
+        "cpu_fraction": min(1.0, load / cpu_count) if load is not None else None,
+        "disk": disk_status(),
+    }
+
+
+# ---------- O2 events home ----------
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
     events = db.scalars(select(Event).order_by(Event.id.desc())).all()
+    total_pending = db.scalar(select(func.count()).select_from(Photo).where(Photo.status == "pending")) or 0
     return render(request, "dashboard.html", organiser=organiser,
-                  events=[(e, event_stats(db, e)) for e in events])
+                  events=[(e, event_stats(db, e)) for e in events],
+                  health=system_health(), queue_length=total_pending)
 
 
 @app.post("/dashboard/events")
@@ -131,69 +164,234 @@ def create_event(name: str = Form(...), event_date: str = Form(""),
     return RedirectResponse(f"/dashboard/events/{event.id}", 303)
 
 
+# ---------- O4 event dashboard ----------
+ACTIVITY_LIMIT = 20
+
+
+def activity_feed(db: Session, event: Event) -> list[dict]:
+    """O4 "Activity feed": no emails or names shown (docs/13) -- just what happened
+    and when, newest first. Built from Guest/Photo rows rather than a separate log
+    table, grouping consecutive photo imports into one "batch of N" line."""
+    items: list[dict] = []
+    for g in db.scalars(select(Guest).where(Guest.event_id == event.id, Guest.verified_at.is_not(None))
+                        .order_by(Guest.verified_at.desc()).limit(ACTIVITY_LIMIT)).all():
+        found = db.scalar(select(func.count()).select_from(Match)
+                          .where(Match.guest_id == g.id, Match.hidden.is_(False))) or 0
+        items.append({"at": g.verified_at, "text": f"Guest joined, {found} photo{'s' if found != 1 else ''} found"})
+
+    batch_rows = db.execute(
+        select(func.date(Photo.created_at), Photo.source, func.count())
+        .where(Photo.event_id == event.id).group_by(func.date(Photo.created_at), Photo.source)
+        .order_by(func.date(Photo.created_at).desc()).limit(ACTIVITY_LIMIT)
+    ).all()
+    for day, source, count in batch_rows:
+        label = "From guests" if source != "photographer" else "Batch of photos added"
+        items.append({"at": day, "text": f"{label}, {count} photo{'s' if count != 1 else ''}"})
+
+    items.sort(key=lambda i: str(i["at"]), reverse=True)
+    return items[:ACTIVITY_LIMIT]
+
+
 @app.get("/dashboard/events/{event_id}", response_class=HTMLResponse)
 def event_page(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
                db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    photos = db.scalars(select(Photo).where(Photo.event_id == event.id).order_by(Photo.id.desc()).limit(300)).all()
-    guests = db.scalars(select(Guest).where(Guest.event_id == event.id).order_by(Guest.id.desc())).all()
-    guest_url = links.guest_link(event.public_id)
-    return render(request, "event.html", organiser=organiser, event=event, photos=photos, guests=guests,
-                  stats=event_stats(db, event), guest_url=guest_url)
+    stats = event_stats(db, event)
+    return render(request, "event.html", organiser=organiser, event=event, stats=stats,
+                  guest_url=links.guest_link(event.public_id), activity=activity_feed(db, event),
+                  zero_match_guests=stats["guests"] - stats["guests_with_matches"])
 
 
 @app.get("/dashboard/events/{event_id}/status.json")
 def event_status(event_id: int, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
-    return event_stats(db, event_or_404(event_id, db))
+    event = event_or_404(event_id, db)
+    stats = event_stats(db, event)
+    stats["zero_match_guests"] = stats["guests"] - stats["guests_with_matches"]
+    return stats
+
+
+@app.get("/dashboard/events/{event_id}/status.html", response_class=HTMLResponse)
+def event_status_fragment(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
+                          db: Session = Depends(get_db)):
+    """htmx polls this (O4 "refresh every 3s") and swaps it straight into the page --
+    an HTML fragment rather than event_status's JSON, so no client JS template logic
+    is needed for the numbers themselves."""
+    event = event_or_404(event_id, db)
+    stats = event_stats(db, event)
+    return render(request, "fragments/stats.html", event=event, stats=stats,
+                  zero_match_guests=stats["guests"] - stats["guests_with_matches"])
+
+
+# ---------- O3 create/edit event ----------
+@app.get("/dashboard/events/{event_id}/edit", response_class=HTMLResponse)
+def event_edit_form(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
+                    db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    return render(request, "event_edit.html", organiser=organiser, event=event,
+                  guest_url=links.guest_link(event.public_id))
+
+
+EVENT_STATUSES = ("draft", "live", "closed", "archived")
+
+
+@app.post("/dashboard/events/{event_id}/settings")
+def update_settings(event_id: int, name: str = Form(...), event_date: str = Form(""),
+                    status: str = Form("draft"), subtitle: str = Form(""), accent_color: str = Form("#7A4E2D"),
+                    welcome_line: str = Form(""), tamil_enabled: str = Form("off"),
+                    show_branding_footer: str = Form("on"), delivery_email: str = Form("off"),
+                    guest_zip_size: str = Form("web"), retention_days: int = Form(60),
+                    guest_view_until: str = Form(""), match_threshold: float = Form(0.55),
+                    guests_open: str = Form("off"), organiser: Organiser = Depends(current_organiser),
+                    db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    event.name = name.strip()[:200] or event.name
+    event.event_date = event_date[:20]
+    if status in EVENT_STATUSES:
+        event.status = status
+    event.subtitle = subtitle.strip()[:300]
+    if accent_color.strip():
+        event.accent_color = accent_color.strip()[:20]
+    event.welcome_line = (welcome_line.strip() or event.welcome_line)[:2000]
+    event.tamil_enabled = tamil_enabled == "on"
+    event.show_branding_footer = show_branding_footer == "on"
+    event.delivery_email = delivery_email == "on"
+    event.guest_zip_size = "original" if guest_zip_size == "original" else "web"
+    event.retention_days = min(365, max(1, retention_days))
+    event.guest_view_until = guest_view_until[:20]
+    event.match_threshold = min(0.7, max(0.35, match_threshold))
+    event.guests_open = guests_open == "on"
+    db.commit()
+    return RedirectResponse(f"/dashboard/events/{event.id}", 303)
+
+
+@app.post("/dashboard/events/{event_id}/branding/{name}")
+async def upload_branding(event_id: int, name: str, image: UploadFile = File(...),
+                          organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    if name not in storage.BRANDING_NAMES:
+        raise HTTPException(404)
+    data = await image.read(MAX_UPLOAD_BYTES + 1)
+    try:
+        storage.save_branding_image(event.id, name, data)
+    except ValueError:
+        return RedirectResponse(f"/dashboard/events/{event.id}/edit?error=image", 303)
+    setattr(event, "cover_photo" if name == "cover" else "logo", name)
+    db.commit()
+    return RedirectResponse(f"/dashboard/events/{event.id}/edit", 303)
+
+
+@app.get("/dashboard/events/{event_id}/branding/{name}")
+def admin_branding(event_id: int, name: str, organiser: Organiser = Depends(current_organiser),
+                   db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    if name not in storage.BRANDING_NAMES:
+        raise HTTPException(404)
+    path = storage.branding_path(event.id, name)
+    if not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="image/jpeg")
+
+
+# ---------- O5 photos ----------
+PHOTO_FILTERS = ("all", "processing", "no_faces", "failed", "guests", "hidden")
+
+
+def filtered_photos_query(event: Event, filter_name: str):
+    q = select(Photo).where(Photo.event_id == event.id)
+    if filter_name == "processing":
+        q = q.where(Photo.status == "pending")
+    elif filter_name == "no_faces":
+        q = q.where(Photo.status == "done", Photo.face_count == 0)
+    elif filter_name == "failed":
+        q = q.where(Photo.status == "failed")
+    elif filter_name == "guests":
+        q = q.where(Photo.source != "photographer")
+    elif filter_name == "hidden":
+        q = q.where(Photo.hidden.is_(True))
+    return q.order_by(Photo.id.desc())
+
+
+@app.get("/dashboard/events/{event_id}/photos", response_class=HTMLResponse)
+def event_photos_page(event_id: int, request: Request, filter: str = "all",
+                      organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    if filter not in PHOTO_FILTERS:
+        filter = "all"
+    photos = db.scalars(filtered_photos_query(event, filter).limit(300)).all()
+    counts = {name: db.scalar(select(func.count()).select_from(filtered_photos_query(event, name).subquery())) or 0
+             for name in PHOTO_FILTERS}
+    return render(request, "event_photos.html", organiser=organiser, event=event, photos=photos,
+                  active_filter=filter, counts=counts, disk=disk_status())
 
 
 @app.post("/dashboard/events/{event_id}/photos")
 async def upload_photos(event_id: int, request: Request, files: list[UploadFile] = File(...),
                         organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    saved, rejected = 0, []
+    disk = disk_status()
+    if disk["free_bytes"] is not None and disk["free_bytes"] < DISK_REFUSE_FREE_BYTES:
+        message = "This laptop's disk is almost full. Free up space before uploading more photos."
+        if "application/json" in request.headers.get("accept", ""):
+            return JSONResponse({"saved": 0, "rejected": [message]}, status_code=507)
+        return render(request, "message.html", 507, title="Disk almost full", body=message)
+
+    saved, duplicate, rejected = 0, 0, []
     for f in files:
         data = await f.read(MAX_UPLOAD_BYTES + 1)
         if len(data) > MAX_UPLOAD_BYTES:
             rejected.append(f"{f.filename}: larger than 40 MB")
             continue
-        try:
-            key, w, h = storage.save_photo(event.id, data)
-        except ValueError:
+        result = importing.import_photo_bytes(db, event, data, f.filename or "photo")
+        if result == "saved":
+            saved += 1
+        elif result == "duplicate":
+            duplicate += 1
+        else:
             rejected.append(f"{f.filename}: not an image")
-            continue
-        db.add(Photo(event_id=event.id, original_name=(f.filename or "photo")[:300], storage_key=key, width=w, height=h,
-                    seq=seq.next_photo_seq(db, event.id)))
-        saved += 1
     db.commit()
     if "application/json" in request.headers.get("accept", ""):
-        return JSONResponse({"saved": saved, "rejected": rejected})
-    return RedirectResponse(f"/dashboard/events/{event.id}", 303)
+        return JSONResponse({"saved": saved, "duplicate": duplicate, "rejected": rejected})
+    return RedirectResponse(f"/dashboard/events/{event.id}/photos", 303)
 
 
-@app.post("/dashboard/events/{event_id}/settings")
-def update_settings(event_id: int, name: str = Form(...), event_date: str = Form(""),
-                    match_threshold: float = Form(...), retention_days: int = Form(...),
-                    guests_open: str = Form("off"), organiser: Organiser = Depends(current_organiser),
-                    db: Session = Depends(get_db)):
+@app.post("/dashboard/events/{event_id}/photos/import-folder")
+def import_folder(event_id: int, folder: str = Form(...), organiser: Organiser = Depends(current_organiser),
+                  db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    event.name = name.strip()[:200] or event.name
-    event.event_date = event_date[:20]
-    event.match_threshold = min(0.7, max(0.35, match_threshold))
-    event.retention_days = min(365, max(1, retention_days))
-    event.guests_open = guests_open == "on"
-    db.commit()
-    return RedirectResponse(f"/dashboard/events/{event.id}", 303)
+    result = importing.import_from_folder(db, event, folder.strip())
+    msg = (f"error={result['error']}" if "error" in result
+          else f"saved={result['saved']}&duplicate={result['duplicate']}&invalid={result['invalid']}")
+    return RedirectResponse(f"/dashboard/events/{event.id}/photos?{msg}", 303)
 
 
-@app.post("/dashboard/events/{event_id}/delete")
-def delete_event(event_id: int, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+@app.post("/dashboard/events/{event_id}/watch-folder")
+def set_watch_folder(event_id: int, folder: str = Form(""), organiser: Organiser = Depends(current_organiser),
+                     db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    storage.delete_event(event.id)
-    db.query(Face).filter(Face.event_id == event.id).delete()
-    db.delete(event)
+    event.watch_folder = folder.strip()[:1000]
     db.commit()
-    return RedirectResponse("/dashboard", 303)
+    return RedirectResponse(f"/dashboard/events/{event.id}/photos", 303)
+
+
+@app.post("/dashboard/events/{event_id}/photos/bulk")
+def bulk_photos(event_id: int, action: str = Form(...), ids: str = Form(""),
+                organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    photo_ids = [int(x) for x in ids.split(",") if x.strip().isdigit()]
+    photos = db.scalars(select(Photo).where(Photo.event_id == event.id, Photo.id.in_(photo_ids))).all()
+    for p in photos:
+        if action == "hide":
+            p.hidden = True
+        elif action == "unhide":
+            p.hidden = False
+        elif action == "delete":
+            storage.delete_photo(event.id, p.storage_key)
+            db.delete(p)
+        elif action == "retry" and p.status == "failed":
+            p.status = "pending"
+            p.error = ""
+    db.commit()
+    return RedirectResponse(f"/dashboard/events/{event.id}/photos", 303)
 
 
 @app.post("/dashboard/events/{event_id}/photos/{photo_id}/delete")
@@ -206,7 +404,70 @@ def delete_photo(event_id: int, photo_id: int, organiser: Organiser = Depends(cu
     storage.delete_photo(event.id, photo.storage_key)
     db.delete(photo)
     db.commit()
-    return RedirectResponse(f"/dashboard/events/{event.id}", 303)
+    return RedirectResponse(f"/dashboard/events/{event.id}/photos", 303)
+
+
+@app.get("/dashboard/photos/{photo_id}/{variant}")
+def admin_photo(photo_id: int, variant: str, organiser: Organiser = Depends(current_organiser),
+               db: Session = Depends(get_db)):
+    photo = db.get(Photo, photo_id)
+    if not photo or variant not in ("thumb", "web", "original"):
+        raise HTTPException(404)
+    return FileResponse(storage.photo_path(photo.event_id, photo.storage_key, variant), media_type="image/jpeg")
+
+
+# ---------- O6 guests ----------
+@app.get("/dashboard/events/{event_id}/guests", response_class=HTMLResponse)
+def event_guests_page(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
+                      db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    guests = db.scalars(select(Guest).where(Guest.event_id == event.id).order_by(Guest.id.desc())).all()
+    zero_match = sum(1 for g in guests if not any(not m.hidden for m in g.matches))
+    return render(request, "event_guests.html", organiser=organiser, event=event, guests=guests,
+                  zero_match=zero_match)
+
+
+@app.post("/dashboard/events/{event_id}/guests/{guest_id}/delete")
+def delete_guest(event_id: int, guest_id: int, organiser: Organiser = Depends(current_organiser),
+                 db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    guest = db.get(Guest, guest_id)
+    if not guest or guest.event_id != event.id:
+        raise HTTPException(404)
+    db.delete(guest)
+    db.commit()
+    return RedirectResponse(f"/dashboard/events/{event.id}/guests", 303)
+
+
+# ---------- O8 share kit ----------
+WHATSAPP_TEMPLATE_EN = "Tap to see and save your photos from {name}: {url}"
+WHATSAPP_TEMPLATE_TA = "{name} படங்களைப் பார்க்க, சேமிக்க தட்டவும்: {url}"
+
+
+@app.get("/dashboard/events/{event_id}/share", response_class=HTMLResponse)
+def event_share_page(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
+                     db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    guest_url = links.guest_link(event.public_id)
+    return render(request, "event_share.html", organiser=organiser, event=event, guest_url=guest_url,
+                  whatsapp_en=WHATSAPP_TEMPLATE_EN.format(name=event.name, url=guest_url),
+                  whatsapp_ta=WHATSAPP_TEMPLATE_TA.format(name=event.name, url=guest_url))
+
+
+@app.get("/dashboard/events/{event_id}/poster", response_class=HTMLResponse)
+def event_poster(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
+                 db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    return render(request, "poster.html", event=event, guest_url=links.guest_link(event.public_id),
+                  organiser=organiser)
+
+
+@app.get("/dashboard/events/{event_id}/cards", response_class=HTMLResponse)
+def event_cards(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
+                db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    return render(request, "cards.html", event=event, guest_url=links.guest_link(event.public_id),
+                  organiser=organiser)
 
 
 @app.get("/dashboard/events/{event_id}/qr.png")
@@ -219,21 +480,14 @@ def event_qr(event_id: int, organiser: Organiser = Depends(current_organiser), d
                     headers={"Content-Disposition": f'inline; filename="qr-{event.public_id}.png"'})
 
 
-@app.get("/dashboard/events/{event_id}/poster", response_class=HTMLResponse)
-def event_poster(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
-                 db: Session = Depends(get_db)):
+@app.post("/dashboard/events/{event_id}/delete")
+def delete_event(event_id: int, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    return render(request, "poster.html", event=event, guest_url=links.guest_link(event.public_id),
-                  organiser=organiser)
-
-
-@app.get("/dashboard/photos/{photo_id}/{variant}")
-def admin_photo(photo_id: int, variant: str, organiser: Organiser = Depends(current_organiser),
-               db: Session = Depends(get_db)):
-    photo = db.get(Photo, photo_id)
-    if not photo or variant not in ("thumb", "web", "original"):
-        raise HTTPException(404)
-    return FileResponse(storage.photo_path(photo.event_id, photo.storage_key, variant), media_type="image/jpeg")
+    storage.delete_event(event.id)
+    db.query(Face).filter(Face.event_id == event.id).delete()
+    db.delete(event)
+    db.commit()
+    return RedirectResponse("/dashboard", 303)
 
 
 @app.get("/styleguide", response_class=HTMLResponse)

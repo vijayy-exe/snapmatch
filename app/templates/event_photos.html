@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Photos -- {{ event.name }}{% endblock %}
+
+{% block head %}
+<style>
+  .photo-filters { display: flex; gap: var(--s2); flex-wrap: wrap; margin: var(--s4) 0; }
+  .photo-filters a { text-decoration: none; }
+  .photo-tile-wrap { position: relative; }
+  .photo-tile-wrap input[type="checkbox"] { position: absolute; top: 6px; left: 6px; z-index: 2; width: 20px; height: 20px; }
+  .photo-tile-wrap img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-sm); display: block; }
+  .photo-tile-status { position: absolute; bottom: 4px; right: 4px; z-index: 2; }
+  .bulk-bar { position: sticky; top: 0; z-index: 10; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s3); display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); }
+  .bulk-bar[hidden] { display: none; }
+  .import-forms { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); }
+  @media (max-width: 800px) { .import-forms { grid-template-columns: 1fr; } }
+  #uploadProgress { margin-top: var(--s3); }
+</style>
+{% endblock %}
+
+{% block content %}
+<p><a href="/dashboard/events/{{ event.id }}" class="text-small">&larr; {{ event.name }}</a></p>
+<h1 class="h1" style="margin-bottom:var(--s4)">Photos</h1>
+
+{% if disk.fraction and disk.fraction >= 0.9 %}
+{{ ui.banner("This laptop's disk is almost full (%d%% used)."|format(disk.fraction * 100), "warning") }}
+{% endif %}
+
+<div class="card">
+  <h2 class="h2">Add photos</h2>
+  <form id="uploadForm" method="post" action="/dashboard/events/{{ event.id }}/photos" enctype="multipart/form-data">
+    {{ ui.dropzone("files", text="Choose photos or drop them here", id="photoDropzone") }}
+    <div id="uploadProgress" hidden>{{ ui.progress(pct=0, text="Uploading...") }}</div>
+  </form>
+
+  <div class="import-forms" style="margin-top:var(--s5)">
+    <form method="post" action="/dashboard/events/{{ event.id }}/photos/import-folder">
+      <label class="field">
+        <span class="field-label">Import from folder</span>
+        <input type="text" name="folder" placeholder="/Users/you/Pictures/Wedding" required>
+        <span class="help">Recursive, skips files already imported.</span>
+      </label>
+      {{ ui.button("Import now", variant="secondary", icon_name="folder", type="submit") }}
+    </form>
+    <form method="post" action="/dashboard/events/{{ event.id }}/watch-folder">
+      <label class="field">
+        <span class="field-label">Watch a folder</span>
+        <input type="text" name="folder" value="{{ event.watch_folder }}" placeholder="/Users/you/Pictures/CardDump">
+        <span class="help">Checked every 10s for new files. Leave blank to turn off.</span>
+      </label>
+      {{ ui.button("Save", variant="secondary", type="submit") }}
+      {% if event.watch_folder %}<span class="text-small text-muted" style="margin-left:var(--s2)">Watching: {{ event.watch_folder }}</span>{% endif %}
+    </form>
+  </div>
+</div>
+
+<div class="photo-filters">
+  {% for name in ["all", "processing", "no_faces", "failed", "guests", "hidden"] %}
+  {% set label = {"all": "All", "processing": "Processing", "no_faces": "No faces", "failed": "Failed", "guests": "From guests", "hidden": "Hidden"}[name] %}
+  <a href="?filter={{ name }}">{{ ui.badge(label ~ " (" ~ counts[name] ~ ")", "accent" if active_filter == name else "neutral") }}</a>
+  {% endfor %}
+</div>
+
+<form id="bulkForm" method="post" action="/dashboard/events/{{ event.id }}/photos/bulk">
+  <input type="hidden" name="action" id="bulkAction">
+  <input type="hidden" name="ids" id="bulkIds">
+  <div class="bulk-bar" id="bulkBar" hidden>
+    <span id="bulkCount" class="text-small"></span>
+    <button type="button" class="btn btn-secondary" data-action="hide">Hide</button>
+    <button type="button" class="btn btn-secondary" data-action="unhide">Unhide</button>
+    <button type="button" class="btn btn-secondary" data-action="retry">Retry</button>
+    <button type="button" class="btn btn-danger" data-action="delete">Delete</button>
+  </div>
+
+  {% if photos %}
+  <div class="photo-grid">
+  {% for p in photos %}
+    <div class="photo-tile-wrap">
+      <input type="checkbox" class="photo-select" value="{{ p.id }}">
+      <a href="/dashboard/photos/{{ p.id }}/web" target="_blank"><img loading="lazy" src="/dashboard/photos/{{ p.id }}/thumb" alt=""></a>
+      <div class="photo-tile-status">
+        {% if p.status == "pending" %}{{ ui.badge("...", "neutral") }}
+        {% elif p.status == "failed" %}{{ ui.badge("failed", "warning") }}
+        {% elif p.hidden %}{{ ui.badge("hidden", "neutral") }}
+        {% else %}{{ ui.badge(p.face_count ~ " face" ~ ("" if p.face_count == 1 else "s"), "neutral") }}
+        {% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  {% else %}
+  {{ ui.empty_state("No photos in this view", "Add some above, or try a different filter.", icon_name="image") }}
+  {% endif %}
+</form>
+
+<script src="/static/js/admin-photos.js"></script>
+{% endblock %}

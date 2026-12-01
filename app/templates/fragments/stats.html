@@ -1,0 +1,30 @@
+{% import "components/ui.html" as ui %}
+<div class="stat-grid">
+  {{ ui.stat(stats.photos, "Photos added") }}
+  {{ ui.stat(stats.photos - stats.pending - stats.failed, "Processed") }}
+  {{ ui.stat(stats.faces, "Faces found") }}
+  {{ ui.stat(stats.guests, "Guests joined") }}
+  {{ ui.stat(stats.guests_with_matches, "Guests with photos") }}
+  {{ ui.stat(stats.matches, "Photos delivered") }}
+</div>
+
+{% if stats.pending > 0 %}
+<div style="margin-top:var(--s4)">
+  {% set done = stats.photos - stats.pending - stats.failed %}
+  {{ ui.progress(pct=((done / stats.photos * 100) if stats.photos else 0),
+               text=(stats.rate_per_minute and "about %d photos per minute"|format(stats.rate_per_minute)
+                     or "Measuring speed...")) }}
+  <p class="text-small text-muted" style="margin-top:var(--s2)">
+    {{ stats.pending }} left
+    {%- if stats.eta_seconds is not none %}, about {{ (stats.eta_seconds / 60) | round | int }} min left{% endif %}
+  </p>
+</div>
+{% endif %}
+
+{% if stats.failed %}
+<p style="margin-top:var(--s3)">{{ ui.banner(stats.failed ~ " photo" ~ ("s" if stats.failed != 1 else "") ~ " could not be processed.", "danger") }}</p>
+{% endif %}
+
+{% if zero_match_guests is defined and zero_match_guests > 0 and stats.guests > 0 %}
+<p class="text-small text-muted" style="margin-top:var(--s3)">{{ zero_match_guests }} guest{{ "s" if zero_match_guests != 1 else "" }} with no matches yet -- check photos or matching strictness.</p>
+{% endif %}

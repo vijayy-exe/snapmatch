@@ -2,6 +2,7 @@
 Swap for S3 in production: keep the same three keys per photo."""
 from __future__ import annotations
 
+import hashlib
 import io
 import shutil
 import uuid
@@ -22,8 +23,16 @@ def event_dir(event_id: int) -> Path:
     return settings.photos_dir / str(event_id)
 
 
-def save_photo(event_id: int, data: bytes) -> tuple[str, int, int]:
-    """Validate and store an upload. Returns (storage_key, width, height). Raises ValueError if not an image."""
+def sha1_of(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()
+
+
+def save_photo(event_id: int, data: bytes) -> tuple[str, int, int, str]:
+    """Validate and store an upload. Returns (storage_key, width, height, sha1).
+    Raises ValueError if not an image. sha1 is of the raw uploaded bytes (not the
+    re-encoded JPEG), so re-importing the exact same file -- the O5 "Import from
+    folder"/"Watch a folder" dedupe key (docs/13) -- always matches even though the
+    stored original gets re-saved as JPEG q95 regardless of the source format."""
     try:
         img = Image.open(io.BytesIO(data))
         img.verify()
@@ -35,7 +44,7 @@ def save_photo(event_id: int, data: bytes) -> tuple[str, int, int]:
     folder.mkdir(parents=True, exist_ok=True)
     img.save(folder / "original.jpg", "JPEG", quality=95)
     _write_variants(img, folder)
-    return key, img.width, img.height
+    return key, img.width, img.height, sha1_of(data)
 
 
 def _write_variants(img: Image.Image, folder: Path) -> None:
@@ -66,3 +75,28 @@ def delete_photo(event_id: int, key: str) -> None:
 
 def delete_event(event_id: int) -> None:
     shutil.rmtree(event_dir(event_id), ignore_errors=True)
+
+
+# ---------- branding assets (O3 "Look": cover photo, logo) ----------
+BRANDING_NAMES = ("cover", "logo")
+
+
+def save_branding_image(event_id: int, name: str, data: bytes) -> None:
+    if name not in BRANDING_NAMES:
+        raise ValueError(name)
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.verify()
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError("Not a readable image") from exc
+    img.thumbnail((1600, 1600))
+    folder = event_dir(event_id) / "branding"
+    folder.mkdir(parents=True, exist_ok=True)
+    img.save(folder / f"{name}.jpg", "JPEG", quality=88)
+
+
+def branding_path(event_id: int, name: str) -> Path:
+    if name not in BRANDING_NAMES:
+        raise ValueError(name)
+    return event_dir(event_id) / "branding" / f"{name}.jpg"

@@ -14,10 +14,12 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import mailer, pool, seq, storage
+from . import importing, mailer, pool, rate, seq, storage
 from .config import settings
 from .db import Event, Face, Guest, Match, Photo, SessionLocal, utcnow
 from .faces import distances, from_bytes
+
+WATCH_FOLDER_INTERVAL = 10  # docs/13 O5 "Watch a folder... every 10s"
 
 log = logging.getLogger("snapmatch.worker")
 
@@ -75,6 +77,7 @@ def _apply_detection_result(db: Session, photo: Photo, found: list) -> None:
     db.flush()
     db.refresh(photo)
     match_photo(db, photo)
+    rate.record_completion()
 
 
 def _mark_failed(db: Session, photo: Photo, exc: Exception) -> None:
@@ -144,6 +147,18 @@ def notify_guests(db: Session) -> int:
     return sent
 
 
+def scan_watch_folders(db: Session) -> int:
+    """O5 "Watch a folder": every event with a non-empty watch_folder gets rescanned
+    -- import_from_folder's sha1 dedupe means a file already imported on a previous
+    scan is silently skipped, so this is safe to call repeatedly on the same folder."""
+    imported = 0
+    events = db.scalars(select(Event).where(Event.watch_folder != "")).all()
+    for event in events:
+        result = importing.import_from_folder(db, event, event.watch_folder, source="watch_folder")
+        imported += result.get("saved", 0)
+    return imported
+
+
 def purge_expired(db: Session) -> int:
     """Delete events past their retention period, with all photos, faces and guest data."""
     now = utcnow()
@@ -171,11 +186,16 @@ class Worker(threading.Thread):
         super().__init__(name="snapmatch-worker")
         self._stop_event = threading.Event()
         self._last_purge = 0.0
+        self._last_watch_scan = 0.0
 
     def run(self) -> None:
         while not self._stop_event.is_set():
             try:
                 run_once()
+                if time.time() - self._last_watch_scan > WATCH_FOLDER_INTERVAL:
+                    with SessionLocal() as db:
+                        scan_watch_folders(db)
+                    self._last_watch_scan = time.time()
                 if time.time() - self._last_purge > 3600:
                     with SessionLocal() as db:
                         purge_expired(db)

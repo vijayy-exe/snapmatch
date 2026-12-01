@@ -1,18 +1,58 @@
 {% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Your events{% endblock %}
+
+{% block head %}
+<style>
+  .dash-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s5); flex-wrap: wrap; }
+  .dash-meters { display: flex; align-items: center; gap: var(--s4); color: var(--text-muted); font-size: var(--fs-small); }
+  .event-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s4); }
+  .event-card-cover { height: 90px; border-radius: var(--r-md); background: var(--surface-2); margin-bottom: var(--s3); }
+  .event-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s2); }
+  .event-card-counts { display: flex; gap: var(--s4); color: var(--text-muted); font-size: var(--fs-small); margin-top: var(--s2); }
+  .create-form { display: flex; gap: var(--s3); flex-wrap: wrap; align-items: flex-end; margin-bottom: var(--s5); }
+  .create-form .field { margin: 0; flex: 1; min-width: 200px; }
+</style>
+{% endblock %}
+
 {% block content %}
-<h1>Your events</h1>
-<form method="post" action="/dashboard/events" class="card row">
-  <input name="name" placeholder="Event name, e.g. Priya and Arjun wedding" required>
-  <input name="event_date" type="date">
-  <button class="btn">Create event</button>
+<div class="dash-header">
+  <h1 class="h1">Your events</h1>
+  <div class="dash-meters">
+    <span title="No internet tunnel configured yet (T8)">{{ ui.icon("wifi-off") }} Local only</span>
+    {% if health.cpu_fraction is not none %}<span>CPU {{ (health.cpu_fraction * 100) | round | int }}%</span>{% endif %}
+    <span>Queue {{ queue_length }}</span>
+  </div>
+</div>
+
+<form method="post" action="/dashboard/events" class="card create-form">
+  {{ ui.text_field("name", "Event name", placeholder="Priya and Arjun's wedding", required=true) }}
+  {{ ui.text_field("event_date", "Date", type="date") }}
+  {{ ui.button("Create event", icon_name="plus", type="submit") }}
 </form>
-{% if not events %}<p class="muted">No events yet. Create one above.</p>{% endif %}
-<div class="list">
+
+{% if health.disk.fraction and health.disk.fraction >= 0.9 %}
+{{ ui.banner("This laptop's disk is almost full (%d%% used). Free up space soon."|format(health.disk.fraction * 100), "warning") }}
+{% endif %}
+
+{% if not events %}
+{{ ui.empty_state("No events yet", "Create one in a minute using the form above.", icon_name="image") }}
+{% else %}
+<div class="event-grid">
 {% for e, s in events %}
-  <a class="card event" href="/dashboard/events/{{ e.id }}">
-    <div><b>{{ e.name }}</b><div class="muted">{{ e.event_date or "No date" }}</div></div>
-    <div class="stats"><span>{{ s.photos }} photos</span><span>{{ s.guests }} guests</span><span>{{ s.matches }} matches</span></div>
+  <a class="card card-interactive" href="/dashboard/events/{{ e.id }}">
+    <div class="event-card-cover"{% if e.cover_photo %} style="background-image:url('/dashboard/events/{{ e.id }}/branding/cover');background-size:cover;background-position:center"{% endif %}></div>
+    <div class="event-card-top">
+      <b>{{ e.name }}</b>
+      {{ ui.badge(e.status|capitalize, "accent" if e.status == "live" else ("success" if e.status == "draft" else "neutral")) }}
+    </div>
+    <div class="text-small text-muted">{{ e.event_date or "No date set" }}</div>
+    <div class="event-card-counts">
+      <span>{{ s.photos }} photo{{ "" if s.photos == 1 else "s" }}</span>
+      <span>{{ s.guests }} guest{{ "" if s.guests == 1 else "s" }}</span>
+    </div>
   </a>
 {% endfor %}
 </div>
+{% endif %}
 {% endblock %}

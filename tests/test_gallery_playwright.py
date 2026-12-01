@@ -73,7 +73,7 @@ def _seed_guest_with_photos(db, n=3):
     db.commit()
     data = (FIXTURES / "obama2.jpg").read_bytes()
     for _ in range(n):
-        key, w, h = storage.save_photo(event.id, data)
+        key, w, h, _ = storage.save_photo(event.id, data)
         photo = Photo(event_id=event.id, original_name="s.jpg", storage_key=key, width=w, height=h,
                      status="done", seq=seq.next_photo_seq(db, event.id))
         db.add(photo)
@@ -140,7 +140,7 @@ def test_photo_added_while_open_appears_without_reload(db, live_guest_server, pa
     assert page.locator("#photoGrid .tile").count() == 0
 
     data = (FIXTURES / "obama2.jpg").read_bytes()
-    key, w, h = storage.save_photo(event.id, data)
+    key, w, h, _ = storage.save_photo(event.id, data)
     photo = Photo(event_id=event.id, original_name="late.jpg", storage_key=key, width=w, height=h,
                  status="done", seq=seq.next_photo_seq(db, event.id))
     db.add(photo)

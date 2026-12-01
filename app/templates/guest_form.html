@@ -9,9 +9,10 @@
   .guest-cover {
     height: 120px;
     border-radius: var(--r-lg);
-    background: {% if event.cover_photo %}url('/g-asset/{{ event.cover_photo }}') center/cover{% else %}var(--accent){% endif %};
+    background: {% if event.cover_photo %}url('/g-asset/{{ event.public_id }}/cover') center/cover{% else %}var(--accent){% endif %};
     margin-bottom: var(--s5);
   }
+  .guest-logo { height: 40px; max-width: 160px; object-fit: contain; display: block; margin: calc(-1 * var(--s6)) auto var(--s4); border-radius: var(--r-sm); background: var(--bg); padding: var(--s1) var(--s2); }
   .guest-feature { display: flex; align-items: center; gap: var(--s3); }
   .lang-toggle { display: flex; gap: var(--s2); justify-content: flex-end; margin-bottom: var(--s3); }
   .lang-toggle button { background: none; border: none; font: inherit; font-size: var(--fs-small); color: var(--text-muted); cursor: pointer; padding: var(--s1) var(--s2); }
@@ -57,6 +58,7 @@
     {% if event.tamil_enabled %}<button type="button" data-lang="ta">தமிழ்</button>{% endif %}
   </div>
   <div class="guest-cover" role="img" aria-label="{{ event.name }}"></div>
+  {% if event.logo %}<img class="guest-logo" src="/g-asset/{{ event.public_id }}/logo" alt="{{ organiser_name }}">{% endif %}
   <div class="display">{{ event.name }}</div>
   {% if event.subtitle %}<p class="text-muted">{{ event.subtitle }}</p>{% endif %}
 

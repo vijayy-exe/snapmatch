@@ -1,16 +1,39 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>{{ event.name }} QR poster</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ event.name }} -- poster</title>
+<link rel="stylesheet" href="/static/css/tokens.css">
 <style>
-body{font-family:system-ui,sans-serif;text-align:center;margin:0;padding:40px;color:#111}
-h1{font-size:44px;margin:0 0 8px} .sub{font-size:22px;color:#444;margin-bottom:24px}
-img{width:420px;height:420px} ol{display:inline-block;text-align:left;font-size:22px;line-height:1.7}
-.url{color:#666;font-size:14px;margin-top:20px} @media print{.noprint{display:none}}
-</style></head>
+  * { box-sizing: border-box; }
+  body { font-family: var(--font-body, system-ui, sans-serif); margin: 0; padding: 0; color: #111; background: #fff; }
+  .sheet { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 20mm; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .cover { width: 100%; max-width: 140mm; height: 60mm; border-radius: 12px; background: {{ event.accent_color }}; margin-bottom: 10mm; background-size: cover; background-position: center;
+          {% if event.cover_photo %}background-image: url('/dashboard/events/{{ event.id }}/branding/cover');{% endif %} }
+  .logo { height: 16mm; margin-bottom: 6mm; }
+  h1 { font-size: 36pt; margin: 0 0 4mm; font-family: var(--font-display, serif); }
+  .sub { font-size: 16pt; color: #555; margin-bottom: 12mm; }
+  img.qr { width: 90mm; height: 90mm; }
+  ol { display: inline-block; text-align: left; font-size: 15pt; line-height: 1.8; margin-top: 10mm; }
+  .url { color: #777; font-size: 10pt; margin-top: 8mm; word-break: break-all; }
+  .noprint { margin-top: 10mm; }
+  @media print { .noprint { display: none; } .sheet { width: auto; min-height: auto; } }
+</style>
+</head>
 <body>
-<h1>Get your photos</h1>
-<div class="sub">{{ event.name }}</div>
-<img src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code">
-<div><ol><li>Scan this code with your phone camera</li><li>Take a selfie and enter your email</li><li>We email you every photo you are in</li></ol></div>
-<div class="url">{{ guest_url }}</div>
-<p class="noprint"><button onclick="window.print()">Print</button></p>
-</body></html>
+<div class="sheet">
+  {% if event.logo %}<img class="logo" src="/dashboard/events/{{ event.id }}/branding/logo" alt="">{% endif %}
+  <div class="cover"></div>
+  <h1>Get your photos</h1>
+  <div class="sub">{{ event.name }}{% if event.subtitle %} &middot; {{ event.subtitle }}{% endif %}</div>
+  <img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code">
+  <ol>
+    <li>Scan this code with your phone camera</li>
+    <li>Take a selfie -- we find every photo you're in</li>
+    <li>Your gallery updates itself as more photos arrive</li>
+  </ol>
+  <div class="url">{{ guest_url }}</div>
+  <p class="noprint"><button onclick="window.print()">Print</button></p>
+</div>
+</body>
+</html>

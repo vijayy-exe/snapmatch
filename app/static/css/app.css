@@ -3,6 +3,15 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* A component class that sets its own `display` (flex/grid/block) otherwise beats
+   the `hidden` attribute whenever specificity ties, since author CSS always wins
+   over the user-agent stylesheet at equal specificity -- this bit three separate
+   components before being fixed in one place (T5's "new photos" pill, T6's bulk
+   action bar; .photo-viewer and .sheet-backdrop below were already overridden
+   individually before this rule existed). `!important` here is deliberate: nothing
+   should ever need to out-rank `hidden`. */
+[hidden] { display: none !important; }
+
 html { color-scheme: light dark; }
 body {
   margin: 0;

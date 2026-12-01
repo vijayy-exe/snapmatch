@@ -102,6 +102,21 @@ def _clean_organiser(db):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _clean_events(db):
+    """Same reasoning as _clean_organiser: one shared on-disk database for the whole
+    session means an Event (and its cascaded Photos/Faces/Guests/Matches) left behind
+    by a previous test is otherwise still there for the next one -- in particular a
+    leftover 'pending' Photo quietly inflates any test asserting on
+    matching.process_pending()'s global, unscoped queue count."""
+    from sqlalchemy import select as _select
+    from app.db import Event
+    for event in db.scalars(_select(Event)).all():
+        db.delete(event)
+    db.commit()
+    yield
+
+
 def make_organiser(db, name: str = "Test Organiser", password: str | None = None):
     from app.auth import hash_password
     from app.db import Organiser

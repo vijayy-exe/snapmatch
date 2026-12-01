@@ -1,4 +1,100 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6)
+
+## T6 (Organiser dashboard) -- done, 1 Dec 2026
+O2 (events home), O3 (create/edit event), O4 (event dashboard), O5 (photos), O6
+(guests) and O8 (share kit) are all rebuilt on the design system, replacing the
+remaining v1-era markup (`dashboard.html`/`event.html`/`poster.html` had never
+been touched since the T0 audit). O4's "Status" panel is htmx-driven
+(`hx-get=".../status.html" hx-trigger="every 3s"`, docs/13's "refresh every 3s") --
+the first real use of the vendored htmx, which T3 deliberately left unused until
+this task.
+
+**Import dedupe**: `app/importing.py` is the one shared path for bringing a photo
+into an event -- the browser upload route, "Import from folder" (recursive,
+`pathlib.rglob`) and "Watch a folder" all call `import_photo_bytes`, which skips a
+file whose sha1 already exists for that event. `Photo.sha1` existed as a column
+since T1 but was never populated or checked until now.
+
+**Watch a folder**: a new `events.watch_folder` column (migration
+`57cd67bc2f55`) plus `matching.scan_watch_folders()`, called from the worker loop
+every 10s (docs/13 O5) alongside the existing 2s indexing tick. Re-scanning a
+folder with nothing new imports 0 (same sha1 dedupe as above), so it is safe to
+poll indefinitely.
+
+**Processing rate and ETA** (`app/rate.py`): rather than a hardcoded
+seconds-per-photo (docs/16 B5's formula input, not measured until T7), this
+tracks actual completions in the running process directly -- a rolling window of
+real timestamps gives "photos per minute" and `pending / rate` directly, which
+already reflects however many pool workers are actually indexing right now. O4's
+panel and the guest feed's `processing.eta_seconds` (left out in T5, pending a
+real number) both use it now.
+
+**O5 bulk actions**: hide/unhide/delete/retry, plus a new `Photo.hidden` flag
+(migration `57cd67bc2f55`) for an organiser-side hide -- distinct from a guest's
+own per-match "Not me" (`Match.hidden`) -- which the guest feed, signed image
+route and gallery's `visible_matches` all now also check, so an organiser-hidden
+photo disappears from every guest immediately. Filters (All/Processing/No
+faces/Failed/From guests/Hidden) are server-side query variants
+(`filtered_photos_query`), each filter's count shown on its own tab.
+
+**Branding images** (O3 "Look"): cover photo and logo upload to
+`event_dir/branding/{cover,logo}.jpg` (`storage.save_branding_image`), served
+publicly at `/g-asset/<public_id>/<name>` (guest app, since the invite page itself
+is public) -- this also means G1's cover-photo CSS and small top logo, left as an
+unreachable, unused code path since T4 (`cover_photo` was always empty), are now
+real. A live guest-welcome preview sits beside the O3 form as an iframe pointed at
+the guest app's own `/e/<public_id>` -- simplified from "live as you type" to
+"updates after you save" given the time budget; true per-keystroke live preview
+would need either duplicating the guest template's rendering in JS or a
+preview-specific endpoint, neither of which felt justified yet.
+
+**Disk space**: `shutil.disk_usage` backs both O5's "almost full" banner (>=90%
+used) and a hard upload refusal under 200MB free, so a genuinely full disk gets a
+friendly message instead of a half-written file. O2's header also gets a CPU
+meter (`os.getloadavg()`, gracefully omitted on platforms without it, i.e.
+Windows) and the total cross-event pending count ("Queue N"); the link-health dot
+always reads "Local only" since there is no tunnel yet (T8) -- update badge is
+left out entirely, since there is no update mechanism to report on until T14.
+
+**Two real bugs found live, both the same root cause this time**: O5's bulk
+action bar (`.bulk-bar`) was visible immediately on page load despite its
+`hidden` attribute, for the identical reason as T5's "new photos" pill --
+`display: flex` declared directly on the class beats `hidden`'s default
+`display: none` at equal CSS specificity. Having hit this exact bug twice now,
+fixed it once and for all with a global `[hidden] { display: none !important; }`
+rule in `app.css` rather than another one-off override, plus a regression test
+guarding the rule itself (`test_hidden_attribute_css.py`) and a live Playwright
+check that actually exercises it (`test_admin_playwright.py`).
+
+**Verified live** three ways:
+- `pytest -q`: `test_import_and_watch_folder.py` (exactly BUILD_PLAN T6's
+  required list -- import dedupe, recursion, non-image rejection, missing-folder
+  error, watch-folder import and re-scan dedupe, watch-folder off by default) and
+  `test_admin_photos_and_guests.py` (upload dedupe over real HTTP, filters, bulk
+  hide/delete, branding upload/fetch, every O3 field actually persists, guest
+  delete, share-kit pages render). 70 tests pass total. Along the way, fixed a
+  real cross-test pollution bug in the shared test suite itself: `_clean_events`
+  (new autouse fixture, `tests/conftest.py`), mirroring `_clean_organiser` --
+  without it, Photos left `pending` by one test silently inflated
+  `process_pending()`'s global, unscoped queue count in a later, unrelated test.
+- A scratch script rendering every new admin screen (O2/O3/O4/O5/O6/O8) at
+  360/1280px, light/dark, with real seeded photos/guests -- this is what caught
+  both `[hidden]` bugs above; neither showed up in pytest or in a quick
+  click-through, only in an actual screenshot.
+- The literal "Done when": created an event over real HTTP, imported 500 photos
+  from a folder (1.3s for the import itself), then ran the real pool-backed
+  `process_pending` loop against them and watched `status.json`'s `pending` count
+  fall and `rate_per_minute`/`eta_seconds` populate with real numbers throughout
+  -- not mocked, the same code path the dashboard's htmx panel polls.
+
+**Deliberately not done in T6**: O7 (guest photos approval queue) is skipped --
+it depends on G9/guest uploads, which do not exist in this codebase yet (same
+reasoning T5 used to skip G9 itself). O9 (settings: SMTP test button, network
+mode, backups) and O10 (system health, diagnostics) are separate, later tasks,
+not part of T6's own screen list. The "shared album"/"guest upload
+approval"/"guest upload on" toggles implied by docs/13 O3's "Guests" section are
+left out of the edit form for the same reason -- building settings for a feature
+that does not exist yet would be dead, misleading UI.
 
 ## T5 (In-app gallery G5-G8) -- done, 1 Dec 2026
 The gallery is now entirely client-driven, matching docs/14's privacy design: `/g`

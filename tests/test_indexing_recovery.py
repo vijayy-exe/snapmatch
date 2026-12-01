@@ -13,7 +13,7 @@ from .conftest import FIXTURES, make_event, make_organiser
 
 
 def _add_photo(db, event, filename: str) -> Photo:
-    key, w, h = storage.save_photo(event.id, (FIXTURES / filename).read_bytes())
+    key, w, h, _ = storage.save_photo(event.id, (FIXTURES / filename).read_bytes())
     photo = Photo(event_id=event.id, original_name=filename, storage_key=key, width=w, height=h)
     db.add(photo)
     db.commit()

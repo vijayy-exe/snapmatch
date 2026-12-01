@@ -19,7 +19,7 @@ from .. import links, pool, signing
 from .. import storage as storage_mod
 from ..color import accent_tokens
 from ..config import BASE_DIR, settings
-from ..db import Event, Guest, Match, Photo, get_db, init_db, new_token, utcnow
+from ..db import Event, Guest, Match, Organiser, Photo, get_db, init_db, new_token, utcnow
 from ..i18n_loader import DEFAULT_LANGUAGE, all_strings
 from ..matching import match_guest
 from ..web import rate_limit, render
@@ -78,8 +78,10 @@ def event_accent_style(event: Event) -> str:
 def guest_form(public_id: str, request: Request, db: Session = Depends(get_db)):
     event = open_event(public_id, db)
     photo_count = db.scalar(select(func.count()).select_from(Photo).where(Photo.event_id == event.id)) or 0
+    organiser = db.get(Organiser, 1)
     return render(request, "guest_form.html", event=event, photo_count=photo_count,
-                 i18n=all_strings(), default_lang=DEFAULT_LANGUAGE, accent_style=event_accent_style(event))
+                 i18n=all_strings(), default_lang=DEFAULT_LANGUAGE, accent_style=event_accent_style(event),
+                 organiser_name=organiser.name if organiser else "")
 
 
 @app.post("/api/e/{public_id}/selfie")
@@ -156,7 +158,10 @@ def guest_by_header(request: Request, db: Session) -> Guest:
 
 
 def visible_matches(db: Session, guest: Guest, include_hidden: bool = False) -> list[Match]:
-    q = select(Match).where(Match.guest_id == guest.id)
+    # A photo the organiser hid (O5 bulk "hide", Photo.hidden) is excluded for every
+    # guest unconditionally -- include_hidden only ever means "include the guest's
+    # own 'Not me' choices", never an organiser-level hide.
+    q = select(Match).join(Photo).where(Match.guest_id == guest.id, Photo.hidden.is_(False))
     if not include_hidden:
         q = q.where(Match.hidden.is_(False))
     return db.scalars(q.order_by(Match.seq)).all()
@@ -340,7 +345,8 @@ def signed_image(photo_id: int, variant: str, request: Request, g: int, d: int, 
     guest = db.get(Guest, g)
     if not guest:
         raise HTTPException(404)
-    m = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == photo_id, Match.hidden.is_(False)))
+    m = db.scalar(select(Match).join(Photo).where(Match.guest_id == guest.id, Match.photo_id == photo_id,
+                                                  Match.hidden.is_(False), Photo.hidden.is_(False)))
     if not m:
         raise HTTPException(404)
     if variant == "original" and guest.event.guest_zip_size != "original":
@@ -350,6 +356,19 @@ def signed_image(photo_id: int, variant: str, request: Request, g: int, d: int, 
         headers["Content-Disposition"] = f'attachment; filename="{photo_id}.jpg"'
     return FileResponse(storage_mod.photo_path(m.photo.event_id, m.photo.storage_key, variant),
                         media_type="image/jpeg", headers=headers)
+
+
+@app.get("/g-asset/{public_id}/{name}")
+def guest_asset(public_id: str, name: str, db: Session = Depends(get_db)):
+    """Event branding (O3 "Look": cover photo, logo) -- public, unauthenticated, like
+    the rest of G1's own page, since it is shown on the public invite screen."""
+    if name not in storage_mod.BRANDING_NAMES:
+        raise HTTPException(404)
+    event = open_event(public_id, db)
+    path = storage_mod.branding_path(event.id, name)
+    if not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300"})
 
 
 @app.get("/privacy", response_class=HTMLResponse)

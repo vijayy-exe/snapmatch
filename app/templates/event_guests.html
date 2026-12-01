@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Guests -- {{ event.name }}{% endblock %}
+
+{% block content %}
+<p><a href="/dashboard/events/{{ event.id }}" class="text-small">&larr; {{ event.name }}</a></p>
+<h1 class="h1" style="margin-bottom:var(--s2)">Guests</h1>
+{% if zero_match %}
+<p class="text-small text-muted" style="margin-bottom:var(--s4)">{{ zero_match }} guest{{ "s" if zero_match != 1 else "" }} with zero matches -- worth checking the photos or the matching strictness if that number seems high.</p>
+{% endif %}
+
+{% if guests %}
+<div class="table-wrap">
+<table class="data-table">
+  <tr><th>Joined</th><th>Photos matched</th><th>Last seen</th><th>Email given</th><th></th></tr>
+  {% for g in guests %}
+  <tr>
+    <td>{{ g.created_at.strftime("%d %b %H:%M") }}</td>
+    <td>{{ g.matches|rejectattr("hidden")|list|length }}</td>
+    <td>{{ g.last_seen_at.strftime("%d %b %H:%M") if g.last_seen_at else "Not yet" }}</td>
+    <td>{{ "Yes" if g.email else "No" }}</td>
+    <td>
+      <form method="post" action="/dashboard/events/{{ event.id }}/guests/{{ g.id }}/delete"
+           onsubmit="return confirm('Delete this guest\'s data? This cannot be undone.')">
+        <button type="submit" class="btn btn-ghost" style="padding:var(--s1) var(--s2);color:var(--danger)">{{ ui.icon("trash-2") }}</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% else %}
+{{ ui.empty_state("No guests yet", "Put the QR where people will see it.", icon_name="users") }}
+{% endif %}
+{% endblock %}

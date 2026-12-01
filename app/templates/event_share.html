@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Share kit -- {{ event.name }}{% endblock %}
+
+{% block head %}
+<style>
+  .share-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); margin-bottom: var(--s5); }
+  .share-text-box { white-space: pre-wrap; background: var(--surface-2); border-radius: var(--r-md); padding: var(--s3); font-size: var(--fs-small); margin-bottom: var(--s2); }
+</style>
+{% endblock %}
+
+{% block content %}
+<p><a href="/dashboard/events/{{ event.id }}" class="text-small">&larr; {{ event.name }}</a></p>
+<h1 class="h1" style="margin-bottom:var(--s5)">Share kit</h1>
+
+<div class="share-grid">
+  <div class="card">
+    <h2 class="h2">A4 poster</h2>
+    <p class="text-small text-muted">One QR, print ready.</p>
+    {{ ui.button("Open poster", icon_name="printer", href="/dashboard/events/" ~ event.id ~ "/poster") }}
+  </div>
+  <div class="card">
+    <h2 class="h2">A6 table cards</h2>
+    <p class="text-small text-muted">8 per A4 sheet, with cut marks.</p>
+    {{ ui.button("Open cards", icon_name="printer", href="/dashboard/events/" ~ event.id ~ "/cards") }}
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:var(--s4)">
+  <h2 class="h2">WhatsApp message</h2>
+  <div class="share-text-box" id="waEn">{{ whatsapp_en }}</div>
+  <button type="button" class="btn btn-secondary" data-copy="waEn">{{ ui.icon("copy") }} Copy (English)</button>
+  {% if event.tamil_enabled %}
+  <div class="share-text-box" style="margin-top:var(--s4)" id="waTa">{{ whatsapp_ta }}</div>
+  <button type="button" class="btn btn-secondary" data-copy="waTa">{{ ui.icon("copy") }} Copy (Tamil)</button>
+  {% endif %}
+</div>
+
+<script>
+  document.querySelectorAll("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const text = document.getElementById(btn.getAttribute("data-copy")).textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        window.showToast && window.showToast("Copied", "success");
+      } catch (e) { /* clipboard blocked */ }
+    });
+  });
+</script>
+{% endblock %}

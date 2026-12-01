@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Edit {{ event.name }}{% endblock %}
+
+{% block head %}
+<style>
+  .edit-layout { display: grid; grid-template-columns: 1fr 360px; gap: var(--s5); align-items: start; }
+  @media (max-width: 960px) { .edit-layout { grid-template-columns: 1fr; } }
+  .edit-layout section.card { margin-bottom: var(--s5); }
+  .preview-frame { position: sticky; top: var(--s4); }
+  .preview-frame iframe { width: 100%; height: 640px; border: 1px solid var(--border); border-radius: var(--r-lg); }
+  .branding-row { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); }
+  .branding-row img { width: 64px; height: 64px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface-2); }
+  .accent-swatches { display: flex; gap: var(--s2); flex-wrap: wrap; margin: var(--s2) 0 var(--s4); }
+  .accent-swatches button { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; }
+  .matching-slider-labels { display: flex; justify-content: space-between; font-size: var(--fs-small); color: var(--text-muted); }
+</style>
+{% endblock %}
+
+{% block content %}
+<p><a href="/dashboard/events/{{ event.id }}" class="text-small">&larr; {{ event.name }}</a></p>
+<h1 class="h1" style="margin-bottom:var(--s5)">Edit event</h1>
+
+<div class="edit-layout">
+  <div>
+    <section class="card">
+      <h2 class="h2">Branding images</h2>
+      <div class="branding-row">
+        <img src="/dashboard/events/{{ event.id }}/branding/cover" onerror="this.style.visibility='hidden'" alt="">
+        <form method="post" action="/dashboard/events/{{ event.id }}/branding/cover" enctype="multipart/form-data" style="flex:1;display:flex;gap:var(--s2)">
+          <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required style="flex:1">
+          {{ ui.button("Upload cover photo", variant="secondary", type="submit") }}
+        </form>
+      </div>
+      <div class="branding-row">
+        <img src="/dashboard/events/{{ event.id }}/branding/logo" onerror="this.style.visibility='hidden'" alt="">
+        <form method="post" action="/dashboard/events/{{ event.id }}/branding/logo" enctype="multipart/form-data" style="flex:1;display:flex;gap:var(--s2)">
+          <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required style="flex:1">
+          {{ ui.button("Upload logo", variant="secondary", type="submit") }}
+        </form>
+      </div>
+    </section>
+
+    <form method="post" action="/dashboard/events/{{ event.id }}/settings">
+      <section class="card">
+        <h2 class="h2">Basics</h2>
+        {{ ui.text_field("name", "Title", value=event.name, required=true) }}
+        {{ ui.text_field("subtitle", "Subtitle", value=event.subtitle, placeholder="27 Jan 2027") }}
+        {{ ui.text_field("event_date", "Date", type="date", value=event.event_date) }}
+        <label class="field">
+          <span class="field-label">Status</span>
+          <select name="status">
+            {% for s in ["draft", "live", "closed", "archived"] %}
+            <option value="{{ s }}" {{ "selected" if event.status == s else "" }}>{{ s|capitalize }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="checkbox-row"><input type="checkbox" name="guests_open" {{ "checked" if event.guests_open else "" }}><span>Accept new guest requests</span></label>
+      </section>
+
+      <section class="card">
+        <h2 class="h2">Look</h2>
+        <label class="field">
+          <span class="field-label">Accent colour</span>
+          <input type="color" name="accent_color" value="{{ event.accent_color }}">
+        </label>
+        <div class="accent-swatches">
+          {% for c in ["#7A4E2D", "#7A1F2B", "#2D4A3E", "#1F3A5F", "#5C3D7A", "#8A6D1F"] %}
+          <button type="button" style="background:{{ c }}" data-accent="{{ c }}" aria-label="{{ c }}"></button>
+          {% endfor %}
+        </div>
+        {{ ui.text_field("welcome_line", "Welcome line", value=event.welcome_line) }}
+      </section>
+
+      <section class="card">
+        <h2 class="h2">Guests</h2>
+        <label class="checkbox-row"><input type="checkbox" name="tamil_enabled" {{ "checked" if event.tamil_enabled else "" }}><span>Offer Tamil as a language option</span></label>
+        <label class="checkbox-row"><input type="checkbox" name="delivery_email" {{ "checked" if event.delivery_email else "" }}><span>Let guests ask for an email copy of their link (needs SMTP set up)</span></label>
+        <label class="checkbox-row"><input type="checkbox" name="show_branding_footer" {{ "checked" if event.show_branding_footer else "" }}><span>Show a small "powered by SnapMatch" footer on guest pages</span></label>
+        <label class="field">
+          <span class="field-label">Zip download size allowed</span>
+          <select name="guest_zip_size">
+            <option value="web" {{ "selected" if event.guest_zip_size == "web" else "" }}>Phone size only</option>
+            <option value="original" {{ "selected" if event.guest_zip_size == "original" else "" }}>Phone size and original quality</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="card">
+        <h2 class="h2">Privacy</h2>
+        {{ ui.text_field("retention_days", "Keep data for (days)", type="number", value=event.retention_days) }}
+        {{ ui.text_field("guest_view_until", "Guests can view until (optional)", type="date", value=event.guest_view_until) }}
+        <p class="text-small text-muted"><a href="/privacy" target="_blank">Preview the guest privacy notice</a></p>
+      </section>
+
+      <section class="card">
+        <details>
+          <summary class="h2" style="cursor:pointer">Advanced: matching</summary>
+          <div style="margin-top:var(--s4)">
+            <label class="field">
+              <span class="field-label">Match strictness</span>
+              <input type="range" name="match_threshold" min="0.35" max="0.70" step="0.01" value="{{ "%.2f"|format(event.match_threshold) }}">
+            </label>
+            <div class="matching-slider-labels"><span>Fewer wrong photos</span><span>Fewer missed photos</span></div>
+          </div>
+        </details>
+      </section>
+
+      {{ ui.button("Save changes", type="submit", full=true, size="lg") }}
+    </form>
+  </div>
+
+  <div class="preview-frame">
+    <h2 class="h2">Guest welcome preview</h2>
+    <p class="text-small text-muted">Updates after you save.</p>
+    <iframe src="{{ guest_url }}" title="Guest welcome preview"></iframe>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll("[data-accent]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelector('input[name="accent_color"]').value = btn.getAttribute("data-accent");
+    });
+  });
+</script>
+{% endblock %}

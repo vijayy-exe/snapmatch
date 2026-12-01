@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ event.name }} -- table cards</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 0; color: #111; background: #fff; }
+  .sheet { width: 210mm; height: 297mm; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, 1fr); }
+  .card-cell {
+    border: 1px dashed #999; /* cut marks */
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 4mm; text-align: center;
+  }
+  .card-cell .cover { width: 100%; height: 20mm; border-radius: 6px; background: {{ event.accent_color }}; margin-bottom: 3mm;
+                      {% if event.cover_photo %}background-image:url('/dashboard/events/{{ event.id }}/branding/cover');background-size:cover;background-position:center;{% endif %} }
+  .card-cell h2 { font-size: 13pt; margin: 0 0 1mm; }
+  .card-cell .sub { font-size: 8pt; color: #666; margin-bottom: 2mm; }
+  .card-cell img.qr { width: 30mm; height: 30mm; }
+  .card-cell .line { font-size: 8pt; color: #666; margin-top: 2mm; }
+  .noprint { text-align: center; padding: 6mm; }
+  @media print { .noprint { display: none; } }
+</style>
+</head>
+<body>
+<p class="noprint"><button onclick="window.print()">Print</button></p>
+<div class="sheet">
+  {% for _ in range(8) %}
+  <div class="card-cell">
+    <div class="cover"></div>
+    <h2>{{ event.name }}</h2>
+    {% if event.subtitle %}<div class="sub">{{ event.subtitle }}</div>{% endif %}
+    <img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code">
+    <div class="line">Scan &middot; selfie &middot; see your photos</div>
+  </div>
+  {% endfor %}
+</div>
+</body>
+</html>

@@ -63,6 +63,9 @@ class Event(Base):
     delivery_email: Mapped[bool] = mapped_column(Boolean, default=False)
     guest_zip_size: Mapped[str] = mapped_column(String(20), default="web")  # web | original
     guest_view_until: Mapped[str] = mapped_column(String(20), default="")  # ISO date, empty = unset
+    # O5 "Watch a folder" (docs/13): empty = off, otherwise a directory the worker
+    # re-scans every 10s for new files (card dumps, tethered shooting).
+    watch_folder: Mapped[str] = mapped_column(String(1000), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     photos: Mapped[list[Photo]] = relationship(back_populates="event", cascade="all, delete-orphan")
     guests: Mapped[list[Guest]] = relationship(back_populates="event", cascade="all, delete-orphan")
@@ -85,6 +88,9 @@ class Photo(Base):
     width: Mapped[int] = mapped_column(Integer, default=0)
     height: Mapped[int] = mapped_column(Integer, default=0)
     source: Mapped[str] = mapped_column(String(20), default="photographer")  # photographer | guest | watch_folder
+    # Organiser-side "hide" (O5 bulk actions, docs/13): hides this photo from every
+    # guest entirely, distinct from a guest's own per-match "Not me" (Match.hidden).
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)
     # Increasing per-event cursor for the guest feed API (docs/14). Populated starting the
     # feed API work (T5) -- 0 until then, not yet meaningful to query against.
     seq: Mapped[int] = mapped_column(Integer, default=0, index=True)

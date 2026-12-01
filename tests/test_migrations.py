@@ -53,6 +53,7 @@ def test_migration_from_old_database_preserves_data(tmp_path):
     assert event["public_id"] == "ABC123xyz"  # renamed from "code", value preserved
     assert event["status"] == "draft"
     assert event["accent_color"] == "#7A4E2D"
+    assert event["watch_folder"] == ""  # T6
 
     guest = conn.execute("SELECT * FROM guests WHERE id = 1").fetchone()
     assert guest["email"] == "guest@test.com"
@@ -61,6 +62,9 @@ def test_migration_from_old_database_preserves_data(tmp_path):
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "photographers" not in tables
     assert "settings" in tables
+
+    photo_cols = {r[1] for r in conn.execute("PRAGMA table_info(photos)")}
+    assert "hidden" in photo_cols
     conn.close()
 
 

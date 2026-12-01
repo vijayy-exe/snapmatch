@@ -20,7 +20,7 @@ def _make_guest(db, event):
 
 def _add_photo_match(db, event, guest, *, distance=0.3, source="photographer"):
     data = (FIXTURES / "obama2.jpg").read_bytes()
-    key, w, h = storage.save_photo(event.id, data)
+    key, w, h, _ = storage.save_photo(event.id, data)
     photo = Photo(event_id=event.id, original_name="s.jpg", storage_key=key, width=w, height=h,
                  status="done", source=source, seq=seq.next_photo_seq(db, event.id))
     db.add(photo)
