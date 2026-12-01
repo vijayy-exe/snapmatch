@@ -1,4 +1,4 @@
-"""Local file storage. Each photo gets original.jpg, web.jpg (2048px) and thumb.jpg (480px).
+"""Local file storage. Each photo gets original.jpg, web.jpg and thumb.jpg.
 Swap for S3 in production: keep the same three keys per photo."""
 from __future__ import annotations
 
@@ -11,7 +11,11 @@ from PIL import Image, ImageOps
 
 from .config import settings
 
-SIZES = {"web": 2048, "thumb": 480}
+# docs/14 "Image sizes": thumb 400px long side for the grid, web 1600px long side
+# for the viewer and phone-size zip. (Was 480/2048 before T5's feed/gallery work.)
+SIZES = {"web": 1600, "thumb": 400}
+WEB_QUALITY = 82
+THUMB_QUALITY = 75
 
 
 def event_dir(event_id: int) -> Path:
@@ -30,11 +34,24 @@ def save_photo(event_id: int, data: bytes) -> tuple[str, int, int]:
     folder = event_dir(event_id) / key
     folder.mkdir(parents=True, exist_ok=True)
     img.save(folder / "original.jpg", "JPEG", quality=95)
+    _write_variants(img, folder)
+    return key, img.width, img.height
+
+
+def _write_variants(img: Image.Image, folder: Path) -> None:
+    quality = {"web": WEB_QUALITY, "thumb": THUMB_QUALITY}
     for name, side in SIZES.items():
         copy = img.copy()
         copy.thumbnail((side, side))
-        copy.save(folder / f"{name}.jpg", "JPEG", quality=85)
-    return key, img.width, img.height
+        copy.save(folder / f"{name}.jpg", "JPEG", quality=quality[name])
+
+
+def regenerate_variants(event_id: int, key: str) -> None:
+    """Re-derive web/thumb from the stored original at the current SIZES -- the one
+    off command docs/14 asks for after a size change (480/2048 -> 400/1600, T5)."""
+    folder = event_dir(event_id) / key
+    img = Image.open(folder / "original.jpg").convert("RGB")
+    _write_variants(img, folder)
 
 
 def photo_path(event_id: int, key: str, variant: str = "web") -> Path:

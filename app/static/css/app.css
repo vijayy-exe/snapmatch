@@ -208,8 +208,8 @@ h2, .h2 { font-family: var(--font-ui); font-weight: 600; font-size: var(--fs-h2)
 .photo-viewer[hidden] { display: none; }
 .photo-viewer .stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: pan-y; position: relative; }
 .photo-viewer .stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.photo-viewer .counter { position: absolute; top: var(--s4); left: 50%; transform: translateX(-50%); color: #fff; font-size: var(--fs-small); }
-.photo-viewer .close { position: absolute; top: var(--s3); right: var(--s3); background: none; border: none; color: #fff; width: 44px; height: 44px; cursor: pointer; }
+.photo-viewer .counter { position: absolute; top: var(--s4); left: 50%; transform: translateX(-50%); color: #fff; font-size: var(--fs-small); z-index: 1; }
+.photo-viewer .close { position: absolute; top: var(--s3); right: var(--s3); background: none; border: none; color: #fff; width: 44px; height: 44px; cursor: pointer; z-index: 1; }
 .photo-viewer .actions { display: flex; justify-content: center; gap: var(--s3); padding: var(--s4); }
 
 /* Bottom sheet (phones) / centred dialog (>=600px) */

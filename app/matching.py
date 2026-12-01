@@ -14,7 +14,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import mailer, pool, storage
+from . import mailer, pool, seq, storage
 from .config import settings
 from .db import Event, Face, Guest, Match, Photo, SessionLocal, utcnow
 from .faces import distances, from_bytes
@@ -56,9 +56,12 @@ def match_photo(db: Session, photo: Photo) -> int:
 def _add_matches(db: Session, guest_id: int, best: dict[int, float]) -> int:
     existing = set(db.scalars(select(Match.photo_id).where(Match.guest_id == guest_id)).all())
     added = 0
+    if best:
+        event_id = db.get(Guest, guest_id).event_id
     for photo_id, dist in best.items():
         if photo_id not in existing:
-            db.add(Match(guest_id=guest_id, photo_id=photo_id, distance=dist))
+            db.add(Match(guest_id=guest_id, photo_id=photo_id, distance=dist,
+                         seq=seq.next_match_seq(db, event_id)))
             added += 1
     return added
 

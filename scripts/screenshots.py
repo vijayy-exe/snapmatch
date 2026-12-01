@@ -110,7 +110,7 @@ def main() -> None:
         # later task picks up the real rebuild for free.
         capture(browser, {
             "G1-welcome": f"{guest}/e/{public_id}",
-            "G5-gallery": f"{guest}/g/{token}",
+            "G5-gallery": f"{guest}/g#g={token}",
             "O2-dashboard": f"{admin}/dashboard",
             "O4-event-dashboard": f"{admin}/dashboard/events/{event_id}",
             "O8-poster": f"{admin}/dashboard/events/{event_id}/poster",

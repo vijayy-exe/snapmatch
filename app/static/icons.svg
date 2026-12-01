@@ -1,5 +1,8 @@
 <!-- Icons: Lucide (https://lucide.dev), ISC licence. Only the icons SnapMatch uses. -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="icon-bookmark" viewBox="0 0 24 24">
+    <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+  </symbol>
   <symbol id="icon-alert-circle" viewBox="0 0 24 24">
     <circle cx="12" cy="12" r="10" />
   <line x1="12" x2="12" y1="8" y2="12" />

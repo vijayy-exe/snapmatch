@@ -5,20 +5,21 @@ from __future__ import annotations
 import io
 import logging
 import re
+import threading
 import zipfile
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import links, pool
+from .. import links, pool, signing
 from .. import storage as storage_mod
 from ..color import accent_tokens
 from ..config import BASE_DIR, settings
-from ..db import Event, Guest, Match, Photo, get_db, init_db, utcnow
+from ..db import Event, Guest, Match, Photo, get_db, init_db, new_token, utcnow
 from ..i18n_loader import DEFAULT_LANGUAGE, all_strings
 from ..matching import match_guest
 from ..web import rate_limit, render
@@ -27,6 +28,12 @@ CONSENT_VERSION = "2026-11-v1"
 MAX_SELFIE_BYTES = 12 * 1024 * 1024
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 log = logging.getLogger("snapmatch.guest")
+
+# docs/14 "Zip downloads": max 2 building at once -- the rest see "Preparing, you
+# are number N" rather than piling up unbounded memory/CPU work on the laptop.
+MAX_CONCURRENT_ZIPS = 2
+_zip_lock = threading.Lock()
+_zip_active = 0
 
 # docs/14 API table: "Rate limit 6 per 10 min per IP, max 12 MB". docs/15 separately
 # notes that shared venue Wi-Fi means many guests behind one IP, suggesting a much
@@ -131,12 +138,128 @@ async def api_selfie(public_id: str, request: Request, selfie: UploadFile = File
                         "gallery_url": links.gallery_link(guest.token)})
 
 
-@app.post("/api/g/{token}/email")
-def api_email(token: str, email: str = Form(...), db: Session = Depends(get_db)):
+def guest_by_token(token: str, db: Session) -> Guest:
+    guest = db.scalar(select(Guest).where(Guest.token == token))
+    if not guest:
+        raise HTTPException(404, "This link has expired or the data was deleted.")
+    return guest
+
+
+def guest_by_header(request: Request, db: Session) -> Guest:
+    """Every /api/g/* call authenticates with X-Guest-Token (docs/14), not a path or
+    query token -- the gallery page itself (/g) never puts the token in the URL
+    either, since it lives only in the fragment (never sent to any server)."""
+    token = request.headers.get("X-Guest-Token", "")
+    if not token:
+        raise HTTPException(401, "Missing guest token.")
+    return guest_by_token(token, db)
+
+
+def visible_matches(db: Session, guest: Guest, include_hidden: bool = False) -> list[Match]:
+    q = select(Match).where(Match.guest_id == guest.id)
+    if not include_hidden:
+        q = q.where(Match.hidden.is_(False))
+    return db.scalars(q.order_by(Match.seq)).all()
+
+
+@app.get("/g", response_class=HTMLResponse)
+def gallery_shell(request: Request):
+    """The gallery page shell: no server-side guest data at all. The token lives in
+    the URL fragment (never sent to this or any server) or localStorage, and
+    app/static/js/gallery.js does everything else through the /api/g/* JSON API."""
+    return render(request, "gallery.html", i18n=all_strings(), default_lang=DEFAULT_LANGUAGE)
+
+
+@app.get("/api/g/feed")
+def api_feed(request: Request, since: int = 0, db: Session = Depends(get_db)):
+    guest = guest_by_header(request, db)
+    if not guest.verified_at:
+        guest.verified_at = utcnow()
+        guest.last_notified_at = utcnow()
+    guest.last_seen_at = utcnow()
+    db.commit()
+
+    matches = visible_matches(db, guest)
+    total = len(matches)
+    max_seq = matches[-1].seq if matches else 0
+    etag = f'W/"{guest.id}-{max_seq}-{total}"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag})
+
+    allow_original = guest.event.guest_zip_size == "original"
+    items = []
+    for m in matches:
+        if m.seq <= since:
+            continue
+        p = m.photo
+        items.append({
+            "id": p.id, "seq": m.seq, "w": p.width, "h": p.height, "source": p.source,
+            "thumb": signing.image_url(p.id, "thumb", guest.id),
+            "web": signing.image_url(p.id, "web", guest.id),
+            "original": signing.image_url(p.id, "original", guest.id) if allow_original else None,
+        })
+    pending = db.scalar(select(func.count()).select_from(Photo)
+                        .where(Photo.event_id == guest.event_id, Photo.status == "pending")) or 0
+    return JSONResponse({
+        "cursor": max_seq,
+        "total": total,
+        "items": items,
+        "processing": {"pending": pending},
+        "event": {"status": guest.event.status, "guest_view_until": guest.event.guest_view_until,
+                  "name": guest.event.name, "delivery_email": guest.event.delivery_email,
+                  "email_opt_in": guest.email_opt_in, "allow_original": allow_original},
+    }, headers={"ETag": etag})
+
+
+@app.post("/api/g/hide/{photo_id}")
+def api_hide(photo_id: int, request: Request, db: Session = Depends(get_db)):
+    guest = guest_by_header(request, db)
+    m = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == photo_id))
+    if not m:
+        raise HTTPException(404, "No such photo.")
+    m.hidden = True
+    db.commit()
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/g/unhide/{photo_id}")
+def api_unhide(photo_id: int, request: Request, db: Session = Depends(get_db)):
+    guest = guest_by_header(request, db)
+    m = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == photo_id))
+    if not m:
+        raise HTTPException(404, "No such photo.")
+    m.hidden = False
+    db.commit()
+    return JSONResponse({"ok": True})
+
+
+@app.get("/api/g/hidden")
+def api_hidden(request: Request, db: Session = Depends(get_db)):
+    """G8 "Not me list": the guest's own hidden photos, to offer restoring one."""
+    guest = guest_by_header(request, db)
+    hidden = [m for m in visible_matches(db, guest, include_hidden=True) if m.hidden]
+    return JSONResponse({"items": [
+        {"id": m.photo.id, "thumb": signing.image_url(m.photo.id, "thumb", guest.id)} for m in hidden
+    ]})
+
+
+@app.post("/api/g/reset-link")
+def api_reset_link(request: Request, db: Session = Depends(get_db)):
+    """G8 "Reset my link": issues a fresh token, old one stops working immediately --
+    the response carries the new token/link since the caller has no other way to
+    learn it once this commits."""
+    guest = guest_by_header(request, db)
+    guest.token = new_token()
+    db.commit()
+    return JSONResponse({"token": guest.token, "gallery_url": links.gallery_link(guest.token)})
+
+
+@app.post("/api/g/email")
+def api_g_email(request: Request, email: str = Form(...), db: Session = Depends(get_db)):
     """G4/G8 "Email me the link" (docs/14): opts a guest in to email, when the event
     has turned that extra on. Does not itself send anything yet -- queued delivery
     with the daily cap and templates is T9's job; this just records the address."""
-    guest = guest_by_token(token, db)
+    guest = guest_by_header(request, db)
     if not guest.event.delivery_email:
         raise HTTPException(403, "This event does not use email.")
     email = email.strip().lower()
@@ -148,79 +271,85 @@ def api_email(token: str, email: str = Form(...), db: Session = Depends(get_db))
     return JSONResponse({"ok": True})
 
 
-def guest_by_token(token: str, db: Session) -> Guest:
-    guest = db.scalar(select(Guest).where(Guest.token == token))
-    if not guest:
-        raise HTTPException(404, "This link has expired or the data was deleted.")
-    return guest
-
-
-def visible_photos(db: Session, guest: Guest) -> list[Photo]:
-    return db.scalars(select(Photo).join(Match).where(Match.guest_id == guest.id, Match.hidden.is_(False))
-                      .order_by(Photo.id)).all()
-
-
-@app.get("/g/{token}", response_class=HTMLResponse)
-def gallery(token: str, request: Request, db: Session = Depends(get_db)):
-    guest = guest_by_token(token, db)
-    if not guest.verified_at:
-        guest.verified_at = utcnow()
-        guest.last_notified_at = utcnow()
-    guest.last_seen_at = utcnow()
+@app.post("/api/g/delete")
+def api_delete(request: Request, db: Session = Depends(get_db)):
+    guest = guest_by_header(request, db)
+    db.delete(guest)  # removes face vector, email and matches
     db.commit()
-    return render(request, "gallery.html", guest=guest, event=guest.event, photos=visible_photos(db, guest))
+    return JSONResponse({"ok": True})
 
 
-def guest_photo_or_404(db: Session, guest: Guest, photo_id: int) -> Photo:
-    m = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == photo_id, Match.hidden.is_(False)))
-    if not m:
-        raise HTTPException(404)
-    return m.photo
-
-
-@app.get("/g/{token}/p/{photo_id}/{variant}")
-def guest_photo(token: str, photo_id: int, variant: str, db: Session = Depends(get_db)):
-    guest = guest_by_token(token, db)
-    photo = guest_photo_or_404(db, guest, photo_id)
-    if variant not in ("thumb", "web", "original"):
-        raise HTTPException(404)
-    headers = {"Content-Disposition": f'attachment; filename="{photo.id}.jpg"'} if variant == "original" else {}
-    return FileResponse(storage_mod.photo_path(photo.event_id, photo.storage_key, variant),
-                        media_type="image/jpeg", headers=headers)
-
-
-@app.get("/g/{token}/download.zip")
-def guest_zip(token: str, db: Session = Depends(get_db)):
-    guest = guest_by_token(token, db)
-    photos = visible_photos(db, guest)
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:  # JPEGs do not compress further
-        for i, p in enumerate(photos, 1):
-            z.write(storage_mod.photo_path(p.event_id, p.storage_key, "original"), f"photo-{i:04d}.jpg")
-    buf.seek(0)
+@app.get("/api/g/zip")
+def api_zip(request: Request, size: str = "web", db: Session = Depends(get_db)):
+    guest = guest_by_header(request, db)
+    if size not in ("web", "original"):
+        raise HTTPException(400, "Invalid size.")
+    if size == "original" and guest.event.guest_zip_size != "original":
+        raise HTTPException(403, "Original quality is not available for this event.")
+    matches = visible_matches(db, guest)
+    event_id, storage_keys = guest.event_id, [m.photo.storage_key for m in matches]
     name = re.sub(r"[^A-Za-z0-9]+", "-", guest.event.name).strip("-") or "photos"
-    return StreamingResponse(buf, media_type="application/zip",
+
+    global _zip_active
+    with _zip_lock:
+        if _zip_active >= MAX_CONCURRENT_ZIPS:
+            return JSONResponse({"status": "waiting", "position": _zip_active + 1}, status_code=202)
+        _zip_active += 1
+
+    def stream():
+        # Built incrementally into one growing buffer and flushed as each photo is
+        # added (docs/14 "Stream the zip as it is built... no temp files") -- JPEGs
+        # do not compress further, hence ZIP_STORED rather than spending CPU on DEFLATE.
+        global _zip_active
+        buf = io.BytesIO()
+        pos = 0
+        try:
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+                for i, key in enumerate(storage_keys, 1):
+                    path = storage_mod.photo_path(event_id, key, size)
+                    z.writestr(f"{name}-{i:04d}.jpg", path.read_bytes())
+                    buf.seek(pos)
+                    chunk = buf.read()
+                    pos = buf.tell()
+                    if chunk:
+                        yield chunk
+            buf.seek(pos)
+            tail = buf.read()
+            if tail:
+                yield tail
+        finally:
+            with _zip_lock:
+                _zip_active -= 1
+
+    return StreamingResponse(stream(), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{name}.zip"'})
 
 
-@app.post("/g/{token}/hide/{photo_id}")
-def guest_hide(token: str, photo_id: int, db: Session = Depends(get_db)):
-    guest = guest_by_token(token, db)
-    m = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == photo_id))
-    if m:
-        m.hidden = True
-        db.commit()
-    return RedirectResponse(f"/g/{token}", 303)
-
-
-@app.post("/g/{token}/delete", response_class=HTMLResponse)
-def guest_delete(token: str, request: Request, db: Session = Depends(get_db)):
-    guest = guest_by_token(token, db)
-    event_name = guest.event.name
-    db.delete(guest)  # removes face vector, email and matches
-    db.commit()
-    return render(request, "message.html", title="Your data is deleted",
-                  body=f"We removed your email and face data for {event_name}. Photos taken by the photographer are not affected.")
+@app.get("/i/{photo_id}/{variant}")
+def signed_image(photo_id: int, variant: str, request: Request, g: int, d: int, s: str,
+                 db: Session = Depends(get_db)):
+    """Signed image URL (docs/14): no guest-token header, no session -- the HMAC
+    signature over (photo id, variant, guest id, day) is the only credential, so a
+    plain <img src> works. Still checks the match exists and is not hidden, so a
+    guest who deletes their data or hides a photo loses access immediately even
+    though the signature itself would otherwise still verify until it expires."""
+    if variant not in ("thumb", "web", "original"):
+        raise HTTPException(404)
+    if not signing.verify(photo_id, variant, g, d, s):
+        raise HTTPException(403, "Invalid or expired link.")
+    guest = db.get(Guest, g)
+    if not guest:
+        raise HTTPException(404)
+    m = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == photo_id, Match.hidden.is_(False)))
+    if not m:
+        raise HTTPException(404)
+    if variant == "original" and guest.event.guest_zip_size != "original":
+        raise HTTPException(403, "Original quality is not available for this event.")
+    headers = {"Cache-Control": "private, max-age=86400", "Referrer-Policy": "no-referrer"}
+    if variant == "original":
+        headers["Content-Disposition"] = f'attachment; filename="{photo_id}.jpg"'
+    return FileResponse(storage_mod.photo_path(m.photo.event_id, m.photo.storage_key, variant),
+                        media_type="image/jpeg", headers=headers)
 
 
 @app.get("/privacy", response_class=HTMLResponse)

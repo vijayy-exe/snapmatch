@@ -237,7 +237,11 @@
       e.preventDefault();
       const email = new FormData(e.target).get("email");
       try {
-        await fetch(`/api/g/${result.token}/email`, { method: "POST", body: new URLSearchParams({ email }) });
+        await fetch("/api/g/email", {
+          method: "POST",
+          headers: { "X-Guest-Token": result.token },
+          body: new URLSearchParams({ email }),
+        });
         window.showToast && window.showToast(t("g4_email_sent") || "Saved.", "success");
       } catch (err) {
         window.showToast && window.showToast(t("g2_error_network"), "error");

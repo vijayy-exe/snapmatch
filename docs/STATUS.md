@@ -1,4 +1,109 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5)
+
+## T5 (In-app gallery G5-G8) -- done, 1 Dec 2026
+The gallery is now entirely client-driven, matching docs/14's privacy design: `/g`
+takes no path or query token at all (`app/guest/app.py::gallery_shell`) -- the
+token lives only in the URL fragment (`#g=<token>`, never sent to any server) or
+localStorage, and `app/static/js/gallery.js` does everything else through a new
+`/api/g/*` JSON API authenticated by an `X-Guest-Token` header: `GET feed`,
+`POST hide/<id>` and `unhide/<id>`, `GET hidden` (the "Not me" list), `POST
+reset-link`, `POST email`, `POST delete`, `GET zip`. `links.gallery_link()` now
+returns the fragment form, and `app/mailer.py`'s own copy of the old path-based URL
+(a real dangling bug this surfaced -- it still pointed at the route T5 just
+removed) was fixed to delegate to `links.gallery_link()` instead of duplicating
+the URL shape a second time.
+
+**Signed image URLs** (`app/signing.py`): HMAC-SHA256 over photo id, variant,
+guest id and a day number (today or yesterday, so a URL handed out just before
+midnight still works a few seconds into the next day), per docs/14. `GET
+/i/<photo_id>/<variant>` needs no session or header -- just the signature -- so a
+plain `<img src>` works, but still separately checks the match exists and is not
+hidden, so hiding a photo or deleting a guest's data revokes access immediately
+even before the signature would naturally expire. Responses carry `Cache-Control:
+private, max-age=86400` and `Referrer-Policy: no-referrer`.
+
+**Feed API**: `Photo.seq`/`Match.seq` (declared but inert since T1) are now
+populated by `app/seq.py` -- an in-memory per-event counter, lazily seeded from
+the real `max(seq)` in the database, which is enough given one writer process
+(docs/11 rule 4) and avoids a migration. `GET /api/g/feed?since=<seq>` answers
+with items newer than the cursor, an ETag over `(guest id, max seq, total)` for
+304s, and a `processing.pending` count (the real rate/ETA formula is docs/16
+B5/T7's job -- the banner today just shows the raw pending count once it is over
+50, not a time estimate).
+
+**Image sizes** changed to the docs/14 table (web 1600px q82, thumb 400px q75; was
+2048/480 inherited from v1). `scripts/regenerate_variants.py` is the one-off
+command for an existing install's already-uploaded photos (re-derives web/thumb
+from each stored original at the new sizes; nothing to run yet here since there is
+no real install, but it is what T6/packaging work would need to run after this
+change on an install that already has photos).
+
+**Zip downloads** (`GET /api/g/zip?size=web|original`): streamed incrementally as
+each photo is written into the archive (`ZIP_STORED`, no temp files, per docs/14),
+capped at 2 concurrent builds process-wide (`_zip_active`/`_zip_lock` in
+`app/guest/app.py`) -- a third request gets `202 {"status": "waiting", "position":
+N}` rather than piling up unbounded work, and `gallery.js` polls until a slot
+frees up, showing "Preparing, you are number N".
+
+**G6 viewer**: swipe (touch events on the stage), native pinch-zoom, Download,
+Share (Web Share API with the actual file where `navigator.canShare` allows it,
+falling back to copying the gallery link), and "Not me" (hides immediately with
+an undo toast rather than a blocking confirm dialog -- doc 13's "asks once" intent
+satisfied with less friction). **Real bug found and fixed via a live Playwright
+check, not caught by any unit test**: the viewer's close button and counter sat
+behind the full-bleed stage `<img>` -- both were `position: absolute` with no
+`z-index`, so DOM order (the image painting last) put it on top and silently ate
+every click on the close button, even though it was visibly rendered. Fixed with
+`z-index: 1` on `.photo-viewer .close`/`.counter` in `app.css`; a regression test
+now explicitly clicks `#viewerClose` and asserts the viewer actually closes.
+
+**Also found and fixed via live screenshots, not by reading the code**: the "N new
+photos" pill used `display: flex` directly on its own class, which (per the same
+specificity rule T3 already had to work around once for `.photo-viewer`) silently
+overrides the `hidden` attribute's default `display: none` -- so the pill was
+rendering, un-hidden, with its raw `{count} new photos` placeholder text, on every
+page load regardless of whether there was anything new. Fixed with an explicit
+`.new-pill[hidden] { display: none; }` rule, the same pattern already used for
+`.photo-viewer`/`.sheet-backdrop`. Also added the `bookmark` icon to
+`app/static/icons.svg`, missing from T3's sprite but used by the new Save Link
+buttons (rendered as an invisible empty button until added).
+
+**G8 settings**: language toggle, Not-me list with restore, Reset my link (new
+token, old one invalidated immediately, response carries the replacement since
+there is no other way the client could learn it), email opt-in (only shown when
+`event.delivery_email` is on), Delete my data (confirm sheet, same semantics as
+before: removes the guest row and cascades to matches).
+
+**Verified live** three ways:
+- `pytest -q`: `tests/test_gallery_feed.py` -- exactly the test list BUILD_PLAN's
+  T5 prompt asked for (feed cursor, 304, signature tampering, hidden photos
+  excluded, reset link kills the old token, zip contents), plus
+  `tests/test_guest_flow.py` updated for the new shell/API shape. 57 tests pass
+  total, no regressions.
+- `tests/test_gallery_playwright.py`: a real `uvicorn` server (not `TestClient`)
+  driven by headless Chromium at 360px -- grid renders real matches, the viewer
+  opens and its close button actually closes it, "Not me" hides a photo with an
+  undo toast, the download-all sheet streams a real zip through Playwright's
+  download interception, an unknown token shows the "gone" state, and -- the
+  literal T5 "Done when" criterion -- **a photo added to the database while the
+  gallery is already open appears in the grid within the poll interval, with no
+  reload**.
+- `scripts/screenshots.py` plus an ad hoc scratch script seeding real matches:
+  360/1280px, light/dark, for the empty-state gallery, a populated grid, the
+  viewer, and every bottom sheet (menu, settings, download) -- this is what
+  caught both CSS bugs above; a unit or even a basic Playwright click-through
+  would not have shown either visually.
+
+**Deliberately not done in T5** (G9 add-your-photos is explicitly skipped per the
+BUILD_PLAN T5 prompt: "If guest uploads (docs/09) exist, restyle them into G9; if
+not, skip for now" -- no guest-upload route exists anywhere in this codebase, only
+the `source` column's unused `"guest"`/`"watch_folder"` values, so there is
+nothing to restyle yet; that is T6+/doc 09's own build, not a T5 regression). The
+feed's `processing.eta_seconds` from the docs/14 example payload is not sent --
+only `pending` -- since a real ETA needs docs/16 B5's measured formula (T7), not a
+guess; showing a wrong number felt worse than a plain pending count. Image
+variants are not actually regenerated for any installed data since there is none
+yet; `scripts/regenerate_variants.py` exists for when T6+ needs it.
 
 ## T4 (Guest entry G1-G4) -- done, 30 Nov 2026
 All four screens live on one page (`app/templates/guest_form.html`), built from the

@@ -18,6 +18,20 @@ def test_unknown_public_id_is_404(guest_client):
     assert resp.status_code == 404
 
 
-def test_unknown_gallery_token_is_404(guest_client):
-    resp = guest_client.get("/g/not-a-real-token")
+def test_gallery_shell_loads_with_no_server_side_token(guest_client):
+    # T5: /g takes no path or query token at all -- it lives only in the URL
+    # fragment, which a server never sees (docs/14 "Why the token lives in the
+    # URL fragment"). The shell itself should render regardless.
+    resp = guest_client.get("/g")
+    assert resp.status_code == 200
+    assert "galleryRoot" in resp.text
+
+
+def test_feed_rejects_unknown_token(guest_client):
+    resp = guest_client.get("/api/g/feed", headers={"X-Guest-Token": "not-a-real-token"})
     assert resp.status_code == 404
+
+
+def test_feed_requires_a_token(guest_client):
+    resp = guest_client.get("/api/g/feed")
+    assert resp.status_code == 401

@@ -8,6 +8,7 @@ import time
 import uuid
 from email.message import EmailMessage
 
+from . import links
 from .config import settings
 
 
@@ -32,7 +33,10 @@ def send_mail(to: str, subject: str, text: str, html: str | None = None) -> None
 
 
 def gallery_url(token: str) -> str:
-    return f"{settings.base_url}/g/{token}"
+    # T5: was its own f"{base_url}/g/{token}" -- now delegates to links.gallery_link
+    # so this always matches the guest app's real route (/g, token in the fragment,
+    # docs/14), rather than a second, independently-stale copy of that URL shape.
+    return links.gallery_link(token)
 
 
 def send_confirm(to: str, event_name: str, token: str, found: int) -> None:

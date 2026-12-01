@@ -1,29 +1,108 @@
 {% extends "base.html" %}
-{% block title %}Your photos from {{ event.name }}{% endblock %}
-{% block mainclass %}wrap wide{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block title %}Your photos{% endblock %}
+{% block mainclass %}page-guest tabs-scope{% endblock %}
+
+{% block head %}
+<style>
+  .gallery-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
+  .gallery-header h1 { font-size: var(--fs-h2); margin: 0; }
+  .gallery-count { color: var(--text-muted); font-size: var(--fs-small); margin: 0 0 var(--s4); }
+  .new-pill {
+    position: sticky; top: var(--s3); z-index: 5; display: flex; justify-content: center; margin-bottom: var(--s3);
+  }
+  .new-pill[hidden] { display: none; }
+  .new-pill button {
+    background: var(--accent); color: var(--on-accent); border: none; border-radius: var(--r-full);
+    padding: var(--s2) var(--s4); font: inherit; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-md);
+  }
+  .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+  .photo-grid .tile { position: relative; aspect-ratio: 1; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-muted); cursor: pointer; border: none; padding: 0; }
+  .photo-grid .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .photo-grid .tile .new-badge { position: absolute; top: 4px; right: 4px; }
+  .photo-viewer .stage img { touch-action: pan-y; }
+  .bottom-bar { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--border); padding: var(--s3) var(--s4); display: flex; gap: var(--s3); margin: var(--s5) calc(-1 * var(--s4)) 0; }
+  .bottom-bar > * { flex: 1; }
+  .not-me-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; }
+  .menu-sheet-list button { display: flex; align-items: center; gap: var(--s3); width: 100%; text-align: left; background: none; border: none; font: inherit; padding: var(--s3) 0; cursor: pointer; color: var(--text); }
+</style>
+{% endblock %}
+
 {% block content %}
-<h1>Your photos</h1>
-<p class="lead">{{ event.name }}</p>
-{% if photos %}
-  <p><a class="btn" href="/g/{{ guest.token }}/download.zip">Download all ({{ photos|length }})</a></p>
-  <div class="gallery">
-  {% for p in photos %}
-    <figure>
-      <a href="/g/{{ guest.token }}/p/{{ p.id }}/web" target="_blank"><img loading="lazy" src="/g/{{ guest.token }}/p/{{ p.id }}/thumb" alt="Photo {{ loop.index }}"></a>
-      <figcaption>
-        <a href="/g/{{ guest.token }}/p/{{ p.id }}/original">Download</a>
-        <form method="post" action="/g/{{ guest.token }}/hide/{{ p.id }}" class="inline"><button class="link">Not me</button></form>
-      </figcaption>
-    </figure>
-  {% endfor %}
+<div id="galleryRoot" hidden>
+  <div class="gallery-header">
+    <div>
+      <h1 id="galleryTitle"></h1>
+      <p class="gallery-count" id="galleryCount"></p>
+    </div>
+    <div style="display:flex;gap:var(--s2)">
+      <button type="button" class="btn btn-ghost" data-sheet-open="saveLinkSheet" aria-label="Save link">{{ ui.icon("bookmark") }}</button>
+      <button type="button" class="btn btn-ghost" data-sheet-open="menuSheet" aria-label="Menu">{{ ui.icon("menu") }}</button>
+    </div>
   </div>
-{% else %}
-  <div class="card"><p>No photos of you yet. The photographer may still be uploading. We will email you when we find you.</p></div>
-{% endif %}
-<div class="card muted small">
-  <p>This page is private to you. Anyone with this link can see these photos, so share it carefully.</p>
-  <form method="post" action="/g/{{ guest.token }}/delete" onsubmit="return confirm('Delete your email and face data? You will stop getting photos from this event.')">
-    <button class="btn danger">Delete my data</button>
-  </form>
+
+  <div id="offlineBanner" hidden style="margin-bottom:var(--s3)"></div>
+  <div id="processingBanner" hidden style="margin-bottom:var(--s3)"></div>
+
+  <div class="new-pill" id="newPill" hidden>
+    <button type="button" id="newPillBtn"></button>
+  </div>
+
+  <div class="tabs" role="tablist" id="sourceTabs">
+    <button type="button" role="tab" aria-selected="true" class="active" data-tab="all" data-i18n="g5_tab_all"></button>
+    <button type="button" role="tab" aria-selected="false" data-tab="photographer" data-i18n="g5_tab_photographer" hidden></button>
+    <button type="button" role="tab" aria-selected="false" data-tab="guests" data-i18n="g5_tab_guests" hidden></button>
+  </div>
+
+  <div id="galleryEmpty" hidden></div>
+  <div class="photo-grid" id="photoGrid"></div>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn" id="downloadAllBtn" data-sheet-open="downloadSheet">
+      {{ ui.icon("download") }}<span data-i18n="g7_download_all"></span>
+    </button>
+  </div>
 </div>
+
+<div id="gallerySkeleton">{{ ui.skeleton_grid(9) }}</div>
+<div id="galleryGone" hidden>{{ ui.empty_state("", "", icon_name="alert-circle") }}</div>
+
+{{ ui.photo_viewer("viewer") }}
+
+{% call ui.bottom_sheet("menuSheet", "") %}
+<div class="menu-sheet-list">
+  <button type="button" data-sheet-open="notMeSheet" data-sheet-close="menuSheet">{{ ui.icon("circle-x") }}<span data-i18n="g8_not_me_list"></span></button>
+  <button type="button" data-sheet-open="settingsSheet" data-sheet-close="menuSheet">{{ ui.icon("settings") }}<span data-i18n="g8_title"></span></button>
+  <button type="button" data-sheet-open="saveLinkSheet" data-sheet-close="menuSheet">{{ ui.icon("bookmark") }}<span data-i18n="g5_save_link"></span></button>
+</div>
+{% endcall %}
+
+{% call ui.bottom_sheet("notMeSheet", "") %}
+<p class="text-small" data-i18n="g8_not_me_empty"></p>
+<ul class="not-me-list" id="notMeList"></ul>
+{% endcall %}
+
+{% call ui.bottom_sheet("downloadSheet", "") %}
+<div id="downloadSheetBody"></div>
+{% endcall %}
+
+{% call ui.bottom_sheet("settingsSheet", "") %}
+<div id="settingsSheetBody"></div>
+{% endcall %}
+
+{% call ui.bottom_sheet("deleteSheet", "") %}
+<div id="deleteSheetBody"></div>
+{% endcall %}
+
+{% call ui.bottom_sheet("saveLinkSheet", "") %}
+<div id="saveLinkSheetBody"></div>
+{% endcall %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.SNAPMATCH_I18N = {{ i18n | tojson }};
+  window.SNAPMATCH_DEFAULT_LANG = {{ default_lang | tojson }};
+</script>
+<script src="/static/js/gallery.js"></script>
 {% endblock %}

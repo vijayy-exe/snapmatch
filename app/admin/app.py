@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import links, storage
+from .. import links, seq, storage
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
@@ -162,7 +162,8 @@ async def upload_photos(event_id: int, request: Request, files: list[UploadFile]
         except ValueError:
             rejected.append(f"{f.filename}: not an image")
             continue
-        db.add(Photo(event_id=event.id, original_name=(f.filename or "photo")[:300], storage_key=key, width=w, height=h))
+        db.add(Photo(event_id=event.id, original_name=(f.filename or "photo")[:300], storage_key=key, width=w, height=h,
+                    seq=seq.next_photo_seq(db, event.id)))
         saved += 1
     db.commit()
     if "application/json" in request.headers.get("accept", ""):
