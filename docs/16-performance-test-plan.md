@@ -124,6 +124,34 @@ The dashboard should warn at 90% disk and before import when the folder size exc
 
 "Supported event size" is the largest event where every pass line above holds, with a 30% margin. This becomes the published minimum spec and the in app warning ("This laptop is rated for about N photos per event").
 
+**Status (T7, 1 Dec 2026, R1 = this Mac, Apple silicon arm64, 8 logical cores, 8GB RAM)**:
+every row above still needs real D1 (2 selfies x 15-25 people, 200-400 labelled
+event photos) and D2 (5,000+ JPEGs) to mean anything -- neither exists in this
+repo yet (`bench/data/` is gitignored and currently empty), so none are filled
+with a real number here; doing so with the tiny committed test fixtures instead
+would be a fabricated capacity claim, not a measurement. What's genuinely done:
+- **B2 (search speed)** needs no external data and is real: 50k faces in 7.2ms
+  min / 8.2ms avg on R1 (see `bench/results/R1-real-2026-12-01/`), comfortably
+  under the 50ms pass line.
+- **B9 and B10** (failure/recovery, privacy) are real, automated, and passing --
+  15 tests across `tests/test_recovery.py`/`tests/test_privacy.py`, 4 rows
+  honestly skipped (tunnel/relay needs T8, backup/restore needs T16, laptop
+  sleep is a manual check) rather than faked.
+- **B1, B3, B4, B5** all ran successfully end-to-end against the small committed
+  `tests/fixtures/` as a smoke test of the scripts themselves (see
+  `bench/results/R1-smoke-not-representative-2026-12-01/`) -- every pass line
+  happened to come back PASS, but with 4-5 photos/selfies instead of thousands,
+  these numbers say nothing about real capacity and must not be read as R1's
+  actual rating.
+- **B6, B7, B8** are written and (B6, B7) smoke-tested the same way, but are not
+  due yet per the "When to run" table below (B6: before each release; B7 needs
+  D1; B8 needs real phones at a venue).
+
+**Next step**: drop 2,000+ JPEGs into `bench/data/volume/` (D2) and set up D1
+(selfies + labelled photos) per `bench/README.md`, then re-run B1, B3, B4, B5 for
+real numbers to fill this table. R2/R3 need a second and third physical machine,
+borrowed per the Reference machines table above.
+
 ## Privacy and DPDP impact of the new flow
 Covered in doc 17. The tests that prove it are in B10.
 

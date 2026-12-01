@@ -90,6 +90,18 @@ def db():
 
 
 @pytest.fixture(autouse=True)
+def _clean_rate_limits():
+    """app.web.rate_limit keeps its hit counts in a module-level dict, shared for
+    the whole pytest session since every test's TestClient appears to come from
+    the same IP -- without resetting it, a test late in the suite can inherit
+    hits from earlier, unrelated tests and get a spurious 429 (selfie rate limit,
+    admin login rate limit, ...)."""
+    from app.web import _hits
+    _hits.clear()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _clean_organiser(db):
     """Organiser is a true singleton (id=1), but tests share one on-disk database for
     the whole session -- each test needs a fresh "no profile yet" state to simulate a

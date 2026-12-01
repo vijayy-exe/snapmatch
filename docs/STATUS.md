@@ -1,4 +1,49 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7)
+
+## T7 (Benchmarks) -- scripts done, real data still needed, 1 Dec 2026
+Every script docs/16 asks for now exists under `bench/`: `bench_engine.py` (B1),
+`bench_search.py` (B2), `bench_selfie.py` (B3), `load_guests.py` (B4),
+`bench_e2e.py` (B5), `soak.py` (B6), `accuracy_eval.py` (B7), plus
+`tests/test_recovery.py` (B9) and `tests/test_privacy.py` (B10). Each has
+`--help`, prints a summary table, writes a CSV (B7 also an HTML report per
+threshold) to `bench/results/<machine>-<date>/`, and records machine info via a
+shared `bench/common.py`. `bench/README.md` has the data layout and a worked
+example for each one.
+
+**What could actually be run for real, and was**: B2 needs no external data
+(it generates its own 100k synthetic vectors) -- 50k faces in 7.2ms on this Mac,
+well under the 50ms pass line. B9 and B10 are real pytest files exercising the
+actual app (disk-full refusal, corrupt/oversized file rejection, WAL integrity
+after an uncommitted write, selfie bytes never touching disk or logs, signed-URL
+tampering, cross-guest access, GPS/EXIF stripping, delete-my-data and retention
+purge) -- 15 tests pass, 4 honestly `pytest.mark.skip`'d with a reason (tunnel/
+relay needs T8, backup/restore needs T16, laptop-sleep is a manual check) rather
+than faked.
+
+**What could not yet be run for real**: B1 (engine speed), B3 (selfie latency),
+B4 (guest load) and B5 (upload-to-guest latency) all need docs/16's D1 (2
+selfies x 15-25 consenting people, 200-400 labelled event photos) or D2 (5,000+
+JPEGs) -- neither exists in this repo (`bench/data/` is gitignored and empty).
+Every one of these scripts was still run end-to-end as a smoke test against the
+small committed `tests/fixtures/` (falls back automatically, printing a clear
+"NOT representative" warning) to prove the scripts themselves work, catching one
+real bug along the way (`bench/common.py::print_summary` assumed string keys and
+crashed on `load_guests.py`'s integer HTTP status codes -- fixed). **The
+capacity table in docs/16 is deliberately left at TBD**, with a dated status
+note explaining exactly what's real vs. smoke-tested, rather than writing in
+numbers from a 4-5 file sample as if they were a real capacity measurement.
+
+**Deliberately not done in T7**: B6 (soak) and B8 (real phones at a venue) are
+correctly not due yet per docs/16's own "When to run" table (B6: before each
+release; B8: at the venue). B7 (accuracy) needs D1 with labels and is also
+smoke-tested only. R2/R3 (a borrowed Windows/Intel machine and a low-end
+machine) don't exist in this environment at all -- only R1 (this Mac) could be
+measured even once real D1/D2 exist.
+
+**Next step, squarely on the user**: drop 2,000+ JPEGs into
+`bench/data/volume/` and set up `bench/data/faces/` (selfies + labelled event
+photos) per `bench/README.md`, then re-run B1/B3/B4/B5 (and B7) for the real
+numbers docs/16's capacity table needs.
 
 ## T6 (Organiser dashboard) -- done, 1 Dec 2026
 O2 (events home), O3 (create/edit event), O4 (event dashboard), O5 (photos), O6
