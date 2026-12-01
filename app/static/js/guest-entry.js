@@ -8,6 +8,19 @@
   const STORAGE_KEY = "snapmatch-guest-" + EVENT.publicId;
   let lang = window.SNAPMATCH_DEFAULT_LANG || "en";
 
+  // docs/14 step 4 / docs/15 relay spec: the relay's /e/<public_id> stores a
+  // #g= token (if present) against its own origin, then redirects here, to this
+  // same /e/<public_id> page, still carrying #g=. That means a guest arriving
+  // through the relay lands on G1 instead of their gallery unless this page
+  // itself also recognises the fragment and hands off immediately -- the whole
+  // point of going through the relay first was so the *relay's* localStorage
+  // (not this origin's, which changes with every tunnel restart) remembers the
+  // guest next time.
+  (function handleRelayFragment() {
+    const m = /[#&]g=([^&]+)/.exec(location.hash);
+    if (m) location.replace("/g#g=" + m[1]);
+  })();
+
   function t(key, vars) {
     let text = (I18N[lang] && I18N[lang][key]) || (I18N.en && I18N.en[key]) || key;
     if (vars) {

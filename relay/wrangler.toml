@@ -1,0 +1,10 @@
+name = "snapmatch-relay"
+main = "src/worker.js"
+compatibility_date = "2024-12-30"
+compatibility_flags = ["nodejs_compat"]
+
+# Create your own KV namespace and paste its id here (relay/README.md step 3):
+#   npx wrangler kv namespace create RELAY_KV
+[[kv_namespaces]]
+binding = "RELAY_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

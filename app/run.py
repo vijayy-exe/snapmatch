@@ -1,8 +1,9 @@
-"""Starts both listeners (guest, admin) and the matching worker in one process.
+"""Starts both listeners (guest, admin), the matching worker, the tunnel and
+keep-awake in one process.
 
     python -m app.run
 
-Prints both URLs. Ctrl+C stops everything (worker, both servers).
+Prints both URLs. Ctrl+C stops everything (worker, both servers, tunnel).
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import logging
 
 import uvicorn
 
-from . import pool
+from . import keepawake, pool, tunnel
 from .admin.app import app as admin_app
 from .config import settings
 from .db import init_db
@@ -27,6 +28,14 @@ async def _serve() -> None:
     if worker:
         worker.start()
 
+    keepawake.start()
+
+    tunnel_manager = None
+    if settings.start_tunnel:
+        tunnel_manager = tunnel.TunnelManager()
+        tunnel.set_active_manager(tunnel_manager)
+        tunnel_manager.start()
+
     guest_config = uvicorn.Config(guest_app, host=settings.guest_host, port=settings.guest_port, log_level="info")
     admin_config = uvicorn.Config(admin_app, host="127.0.0.1", port=settings.admin_port, log_level="info")
     guest_server = uvicorn.Server(guest_config)
@@ -34,12 +43,18 @@ async def _serve() -> None:
 
     print(f"Guest app:  http://{settings.guest_host}:{settings.guest_port}")
     print(f"Admin app:  http://127.0.0.1:{settings.admin_port}")
+    if tunnel_manager:
+        print("Tunnel:     starting... (watch the admin dashboard header for status)")
 
     try:
         await asyncio.gather(guest_server.serve(), admin_server.serve())
     finally:
         if worker:
             worker.stop()
+        if tunnel_manager:
+            tunnel_manager.stop()
+            tunnel.set_active_manager(None)
+        keepawake.stop()
         pool.shutdown()
 
 

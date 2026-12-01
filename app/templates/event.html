@@ -43,8 +43,21 @@
 
 <div class="event-top">
   <div class="card">
-    <h2 class="h2">Guest QR</h2>
+    <h2 class="h2">Guest QR {{ ui.status_dot(link.state, link.label) }}</h2>
+    {% if network_mode == "lan" %}
+    <p class="text-small text-muted">Local Wi-Fi only (Settings). Guests join your Wi-Fi first, then scan the second QR.</p>
+    {% if wifi_ssid %}
+    <div style="display:flex;gap:var(--s4);flex-wrap:wrap">
+      <div><img class="qr-img" src="/dashboard/wifi-qr.png" alt="Wi-Fi QR"><p class="text-small">1. Join Wi-Fi</p></div>
+      <div><img class="qr-img" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code for guests"><p class="text-small">2. Scan to open</p></div>
+    </div>
+    {% else %}
+    {{ ui.banner("Add a Wi-Fi name and password in Settings to show the join QR.", "warning") }}
     <img class="qr-img" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code for guests">
+    {% endif %}
+    {% else %}
+    <img class="qr-img" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code for guests">
+    {% endif %}
     <p class="text-small"><a href="{{ guest_url }}" target="_blank" rel="noopener">{{ guest_url }}</a></p>
     <div style="display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)">
       {{ ui.button("Preview as guest", variant="secondary", icon_name="external-link", href=guest_url) }}

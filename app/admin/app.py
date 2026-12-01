@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import importing, links, rate, storage
+from .. import importing, links, network, rate, storage, tunnel
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
@@ -132,7 +132,23 @@ def disk_status() -> dict:
     return {"fraction": usage.used / usage.total if usage.total else None, "free_bytes": usage.free}
 
 
-def system_health() -> dict:
+def link_health(db: Session) -> dict:
+    """O2 header dot (docs/13): Online, Starting, Offline, or Local only -- the
+    last one covers both "LAN mode on purpose" and "no tunnel configured at all"
+    (settings.start_tunnel off), since neither is reachable from the internet."""
+    if network.get_network_mode(db) == "lan":
+        return {"state": "local", "label": "Local only", "url": network.lan_ip()}
+    manager = tunnel.get_active_manager()
+    if not manager:
+        return {"state": "local", "label": "Local only", "url": None}
+    if manager.status == "online":
+        return {"state": "online", "label": "Online", "url": manager.current_url}
+    if manager.status == "starting":
+        return {"state": "starting", "label": "Starting", "url": None}
+    return {"state": "offline", "label": "Offline", "url": None}
+
+
+def system_health(db: Session) -> dict:
     load = None
     try:
         load = os.getloadavg()[0]  # 1-minute load average; not available on Windows
@@ -142,6 +158,7 @@ def system_health() -> dict:
     return {
         "cpu_fraction": min(1.0, load / cpu_count) if load is not None else None,
         "disk": disk_status(),
+        "link": link_health(db),
     }
 
 
@@ -152,7 +169,7 @@ def dashboard(request: Request, organiser: Organiser = Depends(current_organiser
     total_pending = db.scalar(select(func.count()).select_from(Photo).where(Photo.status == "pending")) or 0
     return render(request, "dashboard.html", organiser=organiser,
                   events=[(e, event_stats(db, e)) for e in events],
-                  health=system_health(), queue_length=total_pending)
+                  health=system_health(db), queue_length=total_pending)
 
 
 @app.post("/dashboard/events")
@@ -197,9 +214,12 @@ def event_page(event_id: int, request: Request, organiser: Organiser = Depends(c
                db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
     stats = event_stats(db, event)
+    net_mode = network.get_network_mode(db)
+    wifi_ssid, _wifi_password = network.get_wifi_credentials(db)
     return render(request, "event.html", organiser=organiser, event=event, stats=stats,
-                  guest_url=links.guest_link(event.public_id), activity=activity_feed(db, event),
-                  zero_match_guests=stats["guests"] - stats["guests_with_matches"])
+                  guest_url=links.guest_link(event.public_id, db), activity=activity_feed(db, event),
+                  zero_match_guests=stats["guests"] - stats["guests_with_matches"],
+                  network_mode=net_mode, wifi_ssid=wifi_ssid, link=link_health(db))
 
 
 @app.get("/dashboard/events/{event_id}/status.json")
@@ -228,7 +248,7 @@ def event_edit_form(event_id: int, request: Request, organiser: Organiser = Depe
                     db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
     return render(request, "event_edit.html", organiser=organiser, event=event,
-                  guest_url=links.guest_link(event.public_id))
+                  guest_url=links.guest_link(event.public_id, db))
 
 
 EVENT_STATUSES = ("draft", "live", "closed", "archived")
@@ -448,7 +468,7 @@ WHATSAPP_TEMPLATE_TA = "{name} படங்களைப் பார்க்க
 def event_share_page(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
                      db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    guest_url = links.guest_link(event.public_id)
+    guest_url = links.guest_link(event.public_id, db)
     return render(request, "event_share.html", organiser=organiser, event=event, guest_url=guest_url,
                   whatsapp_en=WHATSAPP_TEMPLATE_EN.format(name=event.name, url=guest_url),
                   whatsapp_ta=WHATSAPP_TEMPLATE_TA.format(name=event.name, url=guest_url))
@@ -458,7 +478,7 @@ def event_share_page(event_id: int, request: Request, organiser: Organiser = Dep
 def event_poster(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
                  db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    return render(request, "poster.html", event=event, guest_url=links.guest_link(event.public_id),
+    return render(request, "poster.html", event=event, guest_url=links.guest_link(event.public_id, db),
                   organiser=organiser)
 
 
@@ -466,18 +486,48 @@ def event_poster(event_id: int, request: Request, organiser: Organiser = Depends
 def event_cards(event_id: int, request: Request, organiser: Organiser = Depends(current_organiser),
                 db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    return render(request, "cards.html", event=event, guest_url=links.guest_link(event.public_id),
+    return render(request, "cards.html", event=event, guest_url=links.guest_link(event.public_id, db),
                   organiser=organiser)
 
 
 @app.get("/dashboard/events/{event_id}/qr.png")
 def event_qr(event_id: int, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    img = qrcode.make(links.guest_link(event.public_id), box_size=12, border=2)
+    img = qrcode.make(links.guest_link(event.public_id, db), box_size=12, border=2)
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return Response(buf.getvalue(), media_type="image/png",
                     headers={"Content-Disposition": f'inline; filename="qr-{event.public_id}.png"'})
+
+
+# ---------- O9 settings (network mode, docs/15) ----------
+@app.get("/dashboard/settings", response_class=HTMLResponse)
+def settings_page(request: Request, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    ssid, password = network.get_wifi_credentials(db)
+    return render(request, "settings.html", organiser=organiser, network_mode=network.get_network_mode(db),
+                  wifi_ssid=ssid, wifi_password=password, relay_url=settings.relay_url,
+                  tunnel=tunnel.get_active_manager())
+
+
+@app.post("/dashboard/settings/network")
+def update_network_settings(network_mode: str = Form("internet"), wifi_ssid: str = Form(""),
+                            wifi_password: str = Form(""), organiser: Organiser = Depends(current_organiser),
+                            db: Session = Depends(get_db)):
+    network.set_network_mode(db, network_mode if network_mode in ("internet", "lan") else "internet")
+    network.set_wifi_credentials(db, wifi_ssid.strip()[:200], wifi_password[:200])
+    db.commit()
+    return RedirectResponse("/dashboard/settings", 303)
+
+
+@app.get("/dashboard/wifi-qr.png")
+def wifi_qr(organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    ssid, password = network.get_wifi_credentials(db)
+    if not ssid:
+        raise HTTPException(404, "No Wi-Fi network configured yet (Settings).")
+    img = qrcode.make(network.wifi_qr_payload(ssid, password), box_size=12, border=2)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return Response(buf.getvalue(), media_type="image/png")
 
 
 @app.post("/dashboard/events/{event_id}/delete")

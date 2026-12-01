@@ -1,4 +1,90 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8)
+
+## T8 (Internet access: tunnel, relay, LAN mode) -- done except the relay deploy, 1 Dec 2026
+**Tunnel manager** (`app/tunnel.py`): starts cloudflared's free quick tunnel
+(`scripts/fetch_cloudflared.py` downloads the right binary per OS into
+`bin/`, gitignored), parses the `trycloudflare.com` address from its output,
+health-checks through it every 10s, restarts after 3 consecutive failures, and
+registers the address with a relay (signed `POST /api/register`) when one is
+configured. `app/keepawake.py` runs `caffeinate -i -w <pid>` on macOS or
+`SetThreadExecutionState` on Windows for the life of the process. Both are
+wired into `app/run.py` (`SNAP_START_TUNNEL`, on by default).
+
+**Relay** (`relay/`): a ~250-line Cloudflare Worker (`src/worker.js`,
+`wrangler.toml`, `package.json`) implementing exactly the docs/15 spec table --
+`POST /api/install` (rate limited per IP), `POST /api/register` (HMAC-signed,
+rejects a stale timestamp, a non-trycloudflare target, or a `public_id` owned
+by a different install; skips the KV write if the target is unchanged),
+`GET /e/<public_id>` (stores/reads a `#g=` token against the relay's own
+origin, health-checks the target, redirects or shows a 30s-retry offline
+page), `POST /api/unregister`. Stores only event id, title, tunnel target and
+install id -- no personal data. `relay/README.md` has the one-time deploy
+steps (needs the user's own free Cloudflare account, `npx wrangler login` +
+`kv namespace create` + `wrangler deploy`).
+
+**LAN mode** (`app/network.py`): a new O9-equivalent settings page
+(`/dashboard/settings`, linked from the nav) with a network-mode toggle
+(Internet via relay / Local Wi-Fi only) and Wi-Fi SSID/password fields, stored
+in the `Setting` table so they survive a restart without an env var. In LAN
+mode, O4's event page shows two QRs side by side (join Wi-Fi via the
+`WIFI:T:WPA;...` payload, then the LAN-IP guest link) instead of the usual QR.
+`links.guest_link()`/`gallery_link()` now resolve the *effective* address
+(LAN IP > relay > live tunnel address > `settings.base_url` fallback) instead
+of a single static config value -- every admin route that builds a guest link
+(QR, poster, cards, WhatsApp text, the dashboard page itself) was updated to
+pass `db` through so this resolution actually has the context it needs.
+
+**Relay fragment handoff**: docs/14 step 4 means a guest coming back through
+the relay lands on `/e/<public_id>#g=<token>` (the relay's own redirect
+target), not directly on `/g`. `guest-entry.js` now checks for that fragment
+on load and immediately redirects to `/g#g=<token>` client side -- without
+this, a returning guest would see G1's welcome screen again instead of their
+gallery. O2's header link-health dot (Online/Starting/Offline/Local only) is
+now wired to the real `TunnelManager`/network-mode state instead of a
+hardcoded "Local only" placeholder.
+
+**Real bug found live, not by a unit test**: the tunnel's own HTTPS health
+check and relay registration calls failed every time with
+`CERTIFICATE_VERIFY_FAILED` on this machine's Python build -- the exact same
+"no trusted CA bundle wired up" issue `scripts/fetch_models.py` already had to
+work around, just not yet applied to `urllib.request` calls added in this
+task. Fixed with the same `certifi`-backed SSL context in `app/tunnel.py`.
+
+**Verified live**: `scripts/fetch_cloudflared.py` downloaded and ran the real
+`cloudflared` binary (`cloudflared version 2026.11.2`). A real quick tunnel was
+started end to end multiple times -- `TunnelManager` correctly found the
+printed URL and registered it, and after the SSL fix, a direct `curl` to the
+tunnel's `/healthz` from this machine (bypassing Python entirely) returned
+`200`/expected-502-with-nothing-behind-it as appropriate. Full automated
+round-trip verification through `urllib` inside this sandboxed environment was
+intermittent -- free quick tunnels have "no uptime guarantee" by Cloudflare's
+own documentation, and this sandbox's network/DNS behaved inconsistently
+between `curl`/`dig` and Python's resolver for the same freshly-created
+subdomain. The restart-on-3-failures logic correctly detected and reacted to
+this instability, which is exactly its job; it is not read as a code bug.
+14 new unit tests (`tests/test_tunnel_and_network.py`) cover the pure logic
+(URL regex, HMAC signing, Wi-Fi QR payload/escaping, LAN IP shape, settings
+persistence, link resolution under every mode) without needing a live tunnel.
+`relay/test/worker.test.js` (10 tests, via `@cloudflare/vitest-pool-workers`,
+no Cloudflare account needed) passes for real: bad signature, wrong target
+host, stale timestamp, ownership conflict, no-op-doesn't-rewrite, the event
+page never stores or echoes a token value even when one is deliberately
+planted in a query string, unknown-event offline page, and unregister.
+
+**A fourth instance of the same cross-test pollution bug class** (T6 found two
+already): the `Setting` table (now holding `network_mode`, `install_id`,
+`relay_secret`, Wi-Fi credentials) is install-wide, so a test setting LAN mode
+leaked into later unrelated tests asserting on `links.guest_link()`. Fixed
+with `_clean_settings` (`tests/conftest.py`), mirroring `_clean_organiser`/
+`_clean_events`/`_clean_rate_limits`.
+
+**Deliberately not done, squarely the user's turn**: actually deploying the
+relay (`npx wrangler login` + `kv namespace create` + `wrangler deploy`, all
+in `relay/README.md`) needs the user's own free Cloudflare account -- nothing
+in this repo can do that step. The full "Done when" (scan the QR on a real
+phone on mobile data, kill cloudflared and watch it recover, confirm a saved
+gallery still opens after a restart) needs a real phone and the user's own
+network, not just this sandbox.
 
 ## T7 (Benchmarks) -- scripts done, real data still needed, 1 Dec 2026
 Every script docs/16 asks for now exists under `bench/`: `bench_engine.py` (B1),

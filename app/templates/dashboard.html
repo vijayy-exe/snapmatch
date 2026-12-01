@@ -19,7 +19,7 @@
 <div class="dash-header">
   <h1 class="h1">Your events</h1>
   <div class="dash-meters">
-    <span title="No internet tunnel configured yet (T8)">{{ ui.icon("wifi-off") }} Local only</span>
+    {{ ui.status_dot(health.link.state, health.link.label) }}
     {% if health.cpu_fraction is not none %}<span>CPU {{ (health.cpu_fraction * 100) | round | int }}%</span>{% endif %}
     <span>Queue {{ queue_length }}</span>
   </div>

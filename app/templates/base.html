@@ -17,6 +17,7 @@
     {% if organiser %}
     <nav style="display:flex;align-items:center;gap:var(--s4)">
       <a href="/dashboard" style="text-decoration:none;color:var(--text)">Events</a>
+      <a href="/dashboard/settings" style="text-decoration:none;color:var(--text)">Settings</a>
       {% if organiser.password_hash %}<form method="post" action="/logout" style="display:inline;margin:0">
         <button type="submit" style="background:none;border:none;color:var(--text-muted);text-decoration:underline;cursor:pointer;font:inherit">Log out</button>
       </form>{% endif %}

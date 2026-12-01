@@ -60,6 +60,11 @@ class Settings:
         self.worker_interval = float(_env("SNAP_WORKER_INTERVAL", "2"))
         self.notify_debounce_seconds = int(_env("SNAP_NOTIFY_DEBOUNCE", "600"))
         self.default_retention_days = int(_env("SNAP_RETENTION_DAYS", "30"))
+        # Internet access (docs/15): a deployed relay Worker's URL, e.g.
+        # https://snapmatch-relay.<account>.workers.dev. Empty = no relay -- the
+        # tunnel's own (changing) trycloudflare.com address is used directly.
+        self.relay_url = _env("SNAP_RELAY_URL", "").rstrip("/")
+        self.start_tunnel = _env("SNAP_START_TUNNEL", "1") == "1"
 
     @property
     def photos_dir(self) -> Path:

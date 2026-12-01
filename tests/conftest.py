@@ -115,6 +115,21 @@ def _clean_organiser(db):
 
 
 @pytest.fixture(autouse=True)
+def _clean_settings(db):
+    """Same reasoning again: the Setting key-value table (network_mode,
+    install_id, relay_secret, wifi credentials, ...) is install-wide, not
+    scoped to an event or organiser, so a value one test sets (e.g. switching
+    to LAN mode) otherwise leaks into every later test in the shared session
+    database."""
+    from sqlalchemy import select as _select
+    from app.db import Setting
+    for row in db.scalars(_select(Setting)).all():
+        db.delete(row)
+    db.commit()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _clean_events(db):
     """Same reasoning as _clean_organiser: one shared on-disk database for the whole
     session means an Event (and its cascaded Photos/Faces/Guests/Matches) left behind

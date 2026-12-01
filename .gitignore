@@ -4,9 +4,13 @@ __pycache__/
 .pytest_cache/
 models/
 data/
+bin/
 bench/data/
 bench/results/
 screenshots/
 tests/fixtures/
 .env
 .DS_Store
+relay/node_modules/
+relay/.wrangler/
+relay/dist/

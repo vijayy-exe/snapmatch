@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Settings{% endblock %}
+
+{% block content %}
+<p><a href="/dashboard" class="text-small">&larr; All events</a></p>
+<h1 class="h1" style="margin-bottom:var(--s5)">Settings</h1>
+
+<section class="card" style="margin-bottom:var(--s5)">
+  <h2 class="h2">Network mode</h2>
+  <p class="text-small text-muted">How guests reach this laptop (docs/15). The event dashboard's QR updates to match.</p>
+  <form method="post" action="/dashboard/settings/network">
+    <label class="checkbox-row">
+      <input type="radio" name="network_mode" value="internet" {{ "checked" if network_mode == "internet" else "" }}>
+      <span><b>Internet via relay</b> -- guests scan a QR that works from anywhere (recommended)</span>
+    </label>
+    <label class="checkbox-row">
+      <input type="radio" name="network_mode" value="lan" {{ "checked" if network_mode == "lan" else "" }}>
+      <span><b>Local Wi-Fi only</b> -- for a venue with no internet; guests must join your Wi-Fi first</span>
+    </label>
+
+    <div style="margin-top:var(--s4)">
+      {{ ui.text_field("wifi_ssid", "Wi-Fi network name (for the Local Wi-Fi QR)", value=wifi_ssid, placeholder="VenueWiFi") }}
+      {{ ui.text_field("wifi_password", "Wi-Fi password", type="password", value=wifi_password) }}
+    </div>
+    {{ ui.button("Save", type="submit") }}
+  </form>
+</section>
+
+<section class="card">
+  <h2 class="h2">Relay</h2>
+  {% if relay_url %}
+  <p class="text-small">Configured: <code>{{ relay_url }}</code></p>
+  {% else %}
+  <p class="text-small text-muted">No relay configured -- guest links point straight at the tunnel's own address,
+    which changes every time the laptop restarts. Deploy relay/ (see relay/README.md) and set SNAP_RELAY_URL to
+    get a QR that never needs reprinting.</p>
+  {% endif %}
+  {% if tunnel %}
+  <p class="text-small">Tunnel status: {{ ui.status_dot(tunnel.status, tunnel.status|capitalize) }}
+    {% if tunnel.current_url %}&middot; {{ tunnel.current_url }}{% endif %}</p>
+  {% if tunnel.last_error %}<p class="text-small text-muted">{{ tunnel.last_error }}</p>{% endif %}
+  {% else %}
+  <p class="text-small text-muted">Tunnel not running.</p>
+  {% endif %}
+</section>
+{% endblock %}

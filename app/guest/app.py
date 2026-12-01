@@ -137,7 +137,7 @@ async def api_selfie(public_id: str, request: Request, selfie: UploadFile = File
         m.notified = True
     db.commit()
     return JSONResponse({"token": guest.token, "matches_count": found,
-                        "gallery_url": links.gallery_link(guest.token)})
+                        "gallery_url": links.gallery_link(guest.token, event.public_id, db)})
 
 
 def guest_by_token(token: str, db: Session) -> Guest:
@@ -256,7 +256,8 @@ def api_reset_link(request: Request, db: Session = Depends(get_db)):
     guest = guest_by_header(request, db)
     guest.token = new_token()
     db.commit()
-    return JSONResponse({"token": guest.token, "gallery_url": links.gallery_link(guest.token)})
+    return JSONResponse({"token": guest.token,
+                        "gallery_url": links.gallery_link(guest.token, guest.event.public_id, db)})
 
 
 @app.post("/api/g/email")
