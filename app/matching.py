@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import numpy as np
 from sqlalchemy import select
@@ -123,7 +123,12 @@ def process_pending(db: Session, limit: int = 20) -> int:
 
 
 def notify_guests(db: Session) -> int:
-    """Email verified guests about matches they have not been told about, at most once per debounce window."""
+    """Email verified guests about matches they have not been told about, at most
+    once per debounce window, and a one-off reminder 3 days before an event's
+    gallery closes (docs/14). Both respect mailer's daily send cap -- when it's
+    reached, matches are simply left unmarked (not "notified"), so the next
+    worker tick that has cap headroom again picks them right back up: the
+    "queue the rest for next day" behavior, with no separate queue table."""
     sent = 0
     now = utcnow()
     window = timedelta(seconds=settings.notify_debounce_seconds)
@@ -138,11 +143,35 @@ def notify_guests(db: Session) -> int:
             continue
         if g.last_notified_at and now - g.last_notified_at < window:
             continue
-        mailer.send_new_photos(g.email, g.event.name, g.token, len(fresh))
+        if not mailer.send_new_photos(db, g, len(fresh)):
+            continue  # daily cap reached -- leave unmarked, retried on a later tick
         for m in fresh:
             m.notified = True
         g.last_notified_at = now
         sent += 1
+    db.commit()
+    sent += _send_closing_reminders(db)
+    return sent
+
+
+def _send_closing_reminders(db: Session) -> int:
+    sent = 0
+    today = utcnow().date()
+    events = db.scalars(select(Event).where(Event.guest_view_until != "", Event.delivery_email.is_(True))).all()
+    for event in events:
+        try:
+            close_date = datetime.strptime(event.guest_view_until, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        days_left = (close_date - today).days
+        if not (0 <= days_left <= 3):
+            continue
+        for g in db.scalars(select(Guest).where(Guest.event_id == event.id, Guest.email.is_not(None),
+                                                Guest.email_opt_in.is_(True))).all():
+            if mailer.already_sent(db, g.id, "reminder"):
+                continue
+            if mailer.send_reminder(db, g):
+                sent += 1
     db.commit()
     return sent
 

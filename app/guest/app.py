@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import links, pool, signing
+from .. import links, mailer, pool, signing
 from .. import storage as storage_mod
 from ..color import accent_tokens
 from ..config import BASE_DIR, settings
@@ -263,8 +263,8 @@ def api_reset_link(request: Request, db: Session = Depends(get_db)):
 @app.post("/api/g/email")
 def api_g_email(request: Request, email: str = Form(...), db: Session = Depends(get_db)):
     """G4/G8 "Email me the link" (docs/14): opts a guest in to email, when the event
-    has turned that extra on. Does not itself send anything yet -- queued delivery
-    with the daily cap and templates is T9's job; this just records the address."""
+    has turned that extra on, and sends the "right away" confirmation email --
+    which also doubles as proof the address actually works."""
     guest = guest_by_header(request, db)
     if not guest.event.delivery_email:
         raise HTTPException(403, "This event does not use email.")
@@ -273,6 +273,20 @@ def api_g_email(request: Request, email: str = Form(...), db: Session = Depends(
         raise HTTPException(400, "Please enter a valid email address.")
     guest.email = email
     guest.email_opt_in = True
+    matches_count = db.scalar(select(func.count()).select_from(Match)
+                              .where(Match.guest_id == guest.id, Match.hidden.is_(False))) or 0
+    db.commit()
+    sent = mailer.send_confirm(db, guest, matches_count)
+    db.commit()
+    return JSONResponse({"ok": True, "emailed": sent})
+
+
+@app.post("/api/g/email-opt-out")
+def api_g_email_opt_out(request: Request, db: Session = Depends(get_db)):
+    """G8's email checkbox, unticked -- same effect as the one-click stop link,
+    just from inside the gallery instead of an email footer."""
+    guest = guest_by_header(request, db)
+    guest.email_opt_in = False
     db.commit()
     return JSONResponse({"ok": True})
 
@@ -280,7 +294,7 @@ def api_g_email(request: Request, email: str = Form(...), db: Session = Depends(
 @app.post("/api/g/delete")
 def api_delete(request: Request, db: Session = Depends(get_db)):
     guest = guest_by_header(request, db)
-    db.delete(guest)  # removes face vector, email and matches
+    db.delete(guest)  # removes face vector, email, matches and mail_log rows (cascade)
     db.commit()
     return JSONResponse({"ok": True})
 
@@ -370,6 +384,22 @@ def guest_asset(public_id: str, name: str, db: Session = Depends(get_db)):
     if not path.exists():
         raise HTTPException(404)
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300"})
+
+
+@app.get("/unsubscribe/{guest_id}", response_class=HTMLResponse)
+def unsubscribe(guest_id: int, request: Request, s: str = "", db: Session = Depends(get_db)):
+    """One-click "stop emails" link (docs/14), present on every email. No token
+    needed -- just the signed guest id -- so it works straight from an email
+    client with no login step."""
+    if not mailer.verify_unsubscribe(guest_id, s):
+        raise HTTPException(403, "Invalid or expired link.")
+    guest = db.get(Guest, guest_id)
+    if not guest:
+        raise HTTPException(404, "This guest no longer exists.")
+    guest.email_opt_in = False
+    db.commit()
+    return render(request, "message.html", title="Unsubscribed",
+                 body="You will not get any more emails for this event. Your gallery link still works.")
 
 
 @app.get("/privacy", response_class=HTMLResponse)

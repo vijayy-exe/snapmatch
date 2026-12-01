@@ -1,4 +1,69 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9)
+
+## T9 (Optional email) -- done except real Gmail delivery, 2 Dec 2026
+Implements docs/14 "Email as an optional extra" end to end. SMTP settings
+(host/port/user/password/from address/daily cap) live in the Setting table,
+editable from a new section on `/dashboard/settings` (O9) with Gmail app
+password help text and a "Send test" button (`app/mailer.py::send_test`) that
+shows the real SMTP error inline rather than a generic failure. A blank
+password field on save means "keep the one already stored", so the organiser
+never has to re-paste it.
+
+**The three email types** (`app/mailer.py`), all branded with the event's
+accent colour and a plain-text part alongside the HTML: `send_confirm` (the
+"right away" email docs/14 asks for -- now actually wired to fire the moment a
+guest opts in on G4 or G8, which T4/T5 had deliberately left as a stub pending
+this task), `send_new_photos` (already existed from T1, now logged and
+cap-aware), and a new `send_reminder` ("3 days before the gallery closes",
+driven by `Event.guest_view_until`, sent once per guest via a new
+`mail_log` table rather than a boolean flag).
+
+**Daily cap and implicit queue**: a new `mail_log` table (migration
+`624c679569db`) records every email actually sent; `mailer.can_send_more_today`
+checks it against the configured cap (default 400) before every send.
+Matches whose email would have exceeded the cap are simply left unmarked
+("notified") rather than dropped, so the next worker tick -- once the 24h
+window has room again -- picks them right back up. No separate queue table
+needed.
+
+**One-click stop link**: every email's footer carries a signed
+`/unsubscribe/<guest_id>` link (HMAC over the guest id, `app/mailer.py::
+sign_unsubscribe`/`verify_unsubscribe`) that flips `email_opt_in` off with no
+login step, matching docs/14's "every email has a one click stop emails link".
+G8's email checkbox now actually calls a matching `POST /api/g/email-opt-out`
+when unticked -- previously only the "tick to opt in" half was wired (a real
+gap T5 left, now closed), so unticking silently did nothing server-side.
+
+**Real privacy bug found and fixed while writing cascade-delete tests**:
+`MailLog.to_email` is a copy of the guest's email address, but `MailLog` had
+no ORM relationship from `Guest`, so deleting a guest ("Delete my data") or
+purging an expired event did not cascade to their `mail_log` rows -- the email
+address would have survived both of docs/14's own deletion guarantees. Fixed
+by adding `Guest.mail_log` with `cascade="all, delete-orphan"` (Event already
+cascades through Guest, so the retention-purge path is covered transitively).
+
+**Verified live**: rendered and sent real emails through the no-SMTP-configured
+`.eml` outbox fallback for all three types plus a test email, and inspected the
+actual generated content -- correct accent colour, correct fragment-token
+gallery link, working unsubscribe link, correct plain-text fallback. Confirmed
+the daily cap blocks the 3rd send when the cap is 2, and that a 25-hour-old
+log row correctly drops out of the 24h window. Confirmed the unsubscribe route
+rejects a wrong signature (403) and flips `email_opt_in` off on a correct one.
+11 new tests (`tests/test_email.py`) cover all of this plus the SMTP
+settings/test-email routes and the cascade-delete fix. Found a fifth instance
+of the same cross-test pollution bug class this session has hit repeatedly
+(`MailLog` rows with no cleanup fixture inflating the daily cap count and
+`already_sent` checks in later, unrelated tests) -- fixed with
+`_clean_mail_log`, mirroring the by-now-established pattern.
+
+**Deliberately not done, needs the user**: the "Done when" criterion ("a test
+email arrives in your inbox, not spam") needs a real SMTP account -- most
+realistically the user's own Gmail address with an app password, entered into
+the new Settings page's form. Nothing in this environment can supply that
+credential or receive a real inbound email to confirm spam-folder placement;
+the `smtplib` + STARTTLS + login pattern itself is unchanged from the original
+MVP project, which already proved this exact approach works against real
+Gmail (see `../CLAUDE.md`'s own status notes).
 
 ## T8 (Internet access: tunnel, relay, LAN mode) -- done except the relay deploy, 1 Dec 2026
 **Tunnel manager** (`app/tunnel.py`): starts cloudflared's free quick tunnel

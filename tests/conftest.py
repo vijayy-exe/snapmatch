@@ -130,6 +130,21 @@ def _clean_settings(db):
 
 
 @pytest.fixture(autouse=True)
+def _clean_mail_log(db):
+    """Same reasoning again: MailLog has no ORM relationship from Guest/Event
+    (just a plain FK column), so _clean_events deleting an Event's Guests does
+    not cascade-delete their MailLog rows -- left alone, they accumulate across
+    every test in the session and quietly exhaust the daily send cap (or make
+    already_sent() wrongly true) for tests that never sent that email at all."""
+    from sqlalchemy import select as _select
+    from app.db import MailLog
+    for row in db.scalars(_select(MailLog)).all():
+        db.delete(row)
+    db.commit()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _clean_events(db):
     """Same reasoning as _clean_organiser: one shared on-disk database for the whole
     session means an Event (and its cascaded Photos/Faces/Guests/Matches) left behind

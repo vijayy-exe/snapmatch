@@ -129,6 +129,10 @@ class Guest(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     event: Mapped[Event] = relationship(back_populates="guests")
     matches: Mapped[list[Match]] = relationship(back_populates="guest", cascade="all, delete-orphan")
+    # MailLog.to_email is a copy of this guest's email address -- cascading here
+    # is what makes "Delete my data" (docs/14) actually remove every trace of it,
+    # not just the Guest row itself.
+    mail_log: Mapped[list["MailLog"]] = relationship(back_populates="guest", cascade="all, delete-orphan")
 
 
 class Match(Base):
@@ -145,6 +149,20 @@ class Match(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     guest: Mapped[Guest] = relationship(back_populates="matches")
     photo: Mapped[Photo] = relationship(back_populates="matches")
+
+
+class MailLog(Base):
+    """One row per email actually sent (docs/14 "Email as an optional extra"):
+    backs the daily send cap (count rows from the last 24h) and stops the
+    "gallery closes soon" reminder from going out more than once per guest."""
+    __tablename__ = "mail_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), index=True)
+    guest_id: Mapped[int | None] = mapped_column(ForeignKey("guests.id"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # confirm | new_photos | reminder | test
+    to_email: Mapped[str] = mapped_column(String(255))
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    guest: Mapped["Guest | None"] = relationship(back_populates="mail_log")
 
 
 class Setting(Base):

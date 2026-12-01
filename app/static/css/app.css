@@ -266,6 +266,7 @@ h2, .h2 { font-family: var(--font-ui); font-weight: 600; font-size: var(--fs-h2)
 .banner-info { background: var(--surface-2); color: var(--text); }
 .banner-warning { background: color-mix(in srgb, var(--warning) 15%, var(--surface)); color: var(--warning); }
 .banner-danger { background: color-mix(in srgb, var(--danger) 15%, var(--surface)); color: var(--danger); }
+.banner-success { background: color-mix(in srgb, var(--success) 15%, var(--surface)); color: var(--success); }
 
 /* Empty state */
 .empty-state { text-align: center; padding: var(--s7) var(--s4); color: var(--text-muted); }

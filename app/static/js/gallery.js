@@ -457,6 +457,10 @@
         const email = prompt(t("g4_email_button") + "?");
         if (!email) { e.target.checked = false; return; }
         await api("/api/g/email", { method: "POST", body: new URLSearchParams({ email }) });
+        eventInfo.email_opt_in = true;
+      } else {
+        await api("/api/g/email-opt-out", { method: "POST" });
+        eventInfo.email_opt_in = false;
       }
     });
     document.getElementById("resetLinkBtn")?.addEventListener("click", async () => {

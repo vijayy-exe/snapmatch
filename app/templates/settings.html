@@ -44,4 +44,34 @@
   <p class="text-small text-muted">Tunnel not running.</p>
   {% endif %}
 </section>
+
+<section class="card" style="margin-top:var(--s5)">
+  <h2 class="h2">Email</h2>
+  <p class="text-small text-muted">
+    Email is optional (docs/14) -- guests never need it to see their photos. Turn it on per event
+    in that event's "Edit event" page once SMTP works here. A guest can always stop emails with
+    one click, from any email or from their gallery settings.
+  </p>
+
+  <form method="post" action="/dashboard/settings/smtp" style="margin-top:var(--s4)">
+    {{ ui.text_field("smtp_host", "SMTP host", value=smtp.host, placeholder="smtp.gmail.com") }}
+    {{ ui.text_field("smtp_port", "SMTP port", type="number", value=smtp.port) }}
+    {{ ui.text_field("smtp_user", "SMTP username", value=smtp.user, placeholder="yourwedding.photos@gmail.com") }}
+    {{ ui.text_field("smtp_password", "SMTP password", type="password", placeholder="Leave blank to keep the saved password",
+                    help="Using Gmail: turn on 2-step verification, then create an App Password at myaccount.google.com/apppasswords -- use that here, not your normal Gmail password.") }}
+    {{ ui.text_field("mail_from", "From address", value=smtp.mail_from, placeholder="Priya & Arjun's Wedding <yourwedding.photos@gmail.com>") }}
+    {{ ui.text_field("mail_daily_cap", "Daily email limit", type="number", value=smtp.daily_cap,
+                    help="Protects your email account from being flagged for sending too much in one day. Extra emails wait for the next day.") }}
+    {{ ui.button("Save", type="submit") }}
+  </form>
+
+  <p class="text-small text-muted" style="margin-top:var(--s4)">Sent in the last 24h: {{ sent_today }} / {{ smtp.daily_cap }}</p>
+
+  <form method="post" action="/dashboard/settings/smtp/test" style="margin-top:var(--s4);display:flex;gap:var(--s2);align-items:flex-end">
+    <div style="flex:1">{{ ui.text_field("test_email", "Send a test email to", value=test_email_to or "", placeholder="you@example.com") }}</div>
+    {{ ui.button("Send test", variant="secondary", type="submit") }}
+  </form>
+  {% if test_email_sent %}{{ ui.banner("Test email sent to " ~ test_email_to ~ ". Check your inbox (and spam folder).", "success") }}{% endif %}
+  {% if test_email_error %}{{ ui.banner("Could not send: " ~ test_email_error, "danger") }}{% endif %}
+</section>
 {% endblock %}

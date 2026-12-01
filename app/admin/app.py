@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import importing, links, network, rate, storage, tunnel
+from .. import importing, links, mailer, network, rate, storage, tunnel
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
@@ -500,13 +500,15 @@ def event_qr(event_id: int, organiser: Organiser = Depends(current_organiser), d
                     headers={"Content-Disposition": f'inline; filename="qr-{event.public_id}.png"'})
 
 
-# ---------- O9 settings (network mode, docs/15) ----------
+# ---------- O9 settings (network mode docs/15; email docs/14) ----------
 @app.get("/dashboard/settings", response_class=HTMLResponse)
 def settings_page(request: Request, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
     ssid, password = network.get_wifi_credentials(db)
+    smtp = mailer.get_smtp_config(db)
     return render(request, "settings.html", organiser=organiser, network_mode=network.get_network_mode(db),
                   wifi_ssid=ssid, wifi_password=password, relay_url=settings.relay_url,
-                  tunnel=tunnel.get_active_manager())
+                  tunnel=tunnel.get_active_manager(), smtp=smtp,
+                  sent_today=mailer.sent_in_last_24h(db))
 
 
 @app.post("/dashboard/settings/network")
@@ -517,6 +519,33 @@ def update_network_settings(network_mode: str = Form("internet"), wifi_ssid: str
     network.set_wifi_credentials(db, wifi_ssid.strip()[:200], wifi_password[:200])
     db.commit()
     return RedirectResponse("/dashboard/settings", 303)
+
+
+@app.post("/dashboard/settings/smtp")
+def update_smtp_settings(smtp_host: str = Form(""), smtp_port: int = Form(587), smtp_user: str = Form(""),
+                         smtp_password: str = Form(""), mail_from: str = Form(""), mail_daily_cap: int = Form(400),
+                         organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    mailer.set_smtp_config(db, host=smtp_host, port=smtp_port, user=smtp_user, password=smtp_password,
+                           mail_from=mail_from or "SnapMatch <photos@example.com>", daily_cap=mail_daily_cap)
+    db.commit()
+    return RedirectResponse("/dashboard/settings", 303)
+
+
+@app.post("/dashboard/settings/smtp/test")
+def send_test_email(request: Request, test_email: str = Form(...),
+                    organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    try:
+        mailer.send_test(db, test_email.strip())
+        db.commit()
+        error = None
+    except Exception as exc:  # noqa: BLE001
+        error = str(exc)
+    ssid, password = network.get_wifi_credentials(db)
+    smtp = mailer.get_smtp_config(db)
+    return render(request, "settings.html", organiser=organiser, network_mode=network.get_network_mode(db),
+                 wifi_ssid=ssid, wifi_password=password, relay_url=settings.relay_url,
+                 tunnel=tunnel.get_active_manager(), smtp=smtp, sent_today=mailer.sent_in_last_24h(db),
+                 test_email_error=error, test_email_sent=(error is None), test_email_to=test_email)
 
 
 @app.get("/dashboard/wifi-qr.png")
