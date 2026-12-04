@@ -15,11 +15,11 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import links, mailer, pool, signing
+from .. import links, mailer, matching, pool, signing
 from .. import storage as storage_mod
 from ..color import accent_tokens
 from ..config import BASE_DIR, settings
-from ..db import Event, Guest, Match, Organiser, Photo, get_db, init_db, new_token, utcnow
+from ..db import Event, Face, Guest, GuestVector, Match, Organiser, Photo, get_db, init_db, new_token, utcnow
 from ..i18n_loader import DEFAULT_LANGUAGE, all_strings
 from ..matching import match_guest
 from ..web import rate_limit, render
@@ -132,6 +132,11 @@ async def api_selfie(public_id: str, request: Request, selfie: UploadFile = File
     guest = Guest(event_id=event.id, embedding=result.embedding, consent_text_version=CONSENT_VERSION)
     db.add(guest)
     db.flush()
+    # guest_vectors is the source of truth matching reads (Guest.embedding is kept
+    # only so a pre-phase-1 database still works) -- so the selfie has to land here
+    # too, before matching runs.
+    db.add(GuestVector(guest_id=guest.id, kind="selfie", vector=result.embedding))
+    db.flush()
     found = match_guest(db, guest)
     for m in db.scalars(select(Match).where(Match.guest_id == guest.id)).all():
         m.notified = True
@@ -157,11 +162,22 @@ def guest_by_header(request: Request, db: Session) -> Guest:
     return guest_by_token(token, db)
 
 
+SHOWN_TO_GUEST = (Match.band == "strong") | (Match.confirmed.is_(True))
+"""The one definition of "this photo is this guest's" (phase 1 part 1 rule 6).
+
+A `maybe` match is never a photo the guest can see -- not in the gallery, the
+feed, the zip, or behind a signed image URL. It only ever becomes an "Is this
+you?" candidate, where the guest sees a face crop and decides. Anything they
+confirm is shown regardless of band.
+"""
+
+
 def visible_matches(db: Session, guest: Guest, include_hidden: bool = False) -> list[Match]:
     # A photo the organiser hid (O5 bulk "hide", Photo.hidden) is excluded for every
     # guest unconditionally -- include_hidden only ever means "include the guest's
     # own 'Not me' choices", never an organiser-level hide.
-    q = select(Match).join(Photo).where(Match.guest_id == guest.id, Photo.hidden.is_(False))
+    q = select(Match).join(Photo).where(Match.guest_id == guest.id, Photo.hidden.is_(False),
+                                        SHOWN_TO_GUEST)
     if not include_hidden:
         q = q.where(Match.hidden.is_(False))
     return db.scalars(q.order_by(Match.seq)).all()
@@ -223,6 +239,14 @@ def api_hide(photo_id: int, request: Request, db: Session = Depends(get_db)):
     if not m:
         raise HTTPException(404, "No such photo.")
     m.hidden = True
+    m.confirmed = False  # "Not me" overrides an earlier "Me" on the same photo
+    # Learn from it, not just hide it: the face that matched becomes a negative, so
+    # the same lookalike stops matching this guest in *other* photos too.
+    face = matching.nearest_face(db, guest, photo_id)
+    if face is not None:
+        matching.add_guest_vector(db, guest.id, "negative", face.embedding, source_face_id=face.id)
+        db.flush()
+        matching.rematch_guest(db, guest.id)
     db.commit()
     return JSONResponse({"ok": True})
 
@@ -234,6 +258,12 @@ def api_unhide(photo_id: int, request: Request, db: Session = Depends(get_db)):
     if not m:
         raise HTTPException(404, "No such photo.")
     m.hidden = False
+    # Drop the negative that hiding created, otherwise it keeps rejecting this face
+    # and the restore would not survive the next recompute.
+    for face in db.scalars(select(Face).where(Face.photo_id == photo_id)).all():
+        matching.drop_guest_vectors(db, guest.id, "negative", face.id)
+    db.flush()
+    matching.rematch_guest(db, guest.id)
     db.commit()
     return JSONResponse({"ok": True})
 
@@ -294,7 +324,9 @@ def api_g_email_opt_out(request: Request, db: Session = Depends(get_db)):
 @app.post("/api/g/delete")
 def api_delete(request: Request, db: Session = Depends(get_db)):
     guest = guest_by_header(request, db)
-    db.delete(guest)  # removes face vector, email, matches and mail_log rows (cascade)
+    # Cascade removes every face vector (guest_vectors: selfie, confirmed and
+    # negative alike), the email, matches and mail_log rows along with the row itself.
+    db.delete(guest)
     db.commit()
     return JSONResponse({"ok": True})
 
@@ -361,7 +393,8 @@ def signed_image(photo_id: int, variant: str, request: Request, g: int, d: int, 
     if not guest:
         raise HTTPException(404)
     m = db.scalar(select(Match).join(Photo).where(Match.guest_id == guest.id, Match.photo_id == photo_id,
-                                                  Match.hidden.is_(False), Photo.hidden.is_(False)))
+                                                  Match.hidden.is_(False), Photo.hidden.is_(False),
+                                                  SHOWN_TO_GUEST))
     if not m:
         raise HTTPException(404)
     if variant == "original" and guest.event.guest_zip_size != "original":

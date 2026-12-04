@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from PIL import Image, ImageOps
 
 from .config import settings
-from .faces import blur_score, face_crop, get_engine, to_bytes
+from .faces import get_engine, to_bytes
 
 _photo_pool: ProcessPoolExecutor | None = None
 _selfie_pool: ProcessPoolExecutor | None = None
@@ -67,6 +67,9 @@ def shutdown() -> None:
 class PhotoFace:
     embedding: bytes
     box: tuple[int, int, int, int]
+    height_px: int = 0
+    det_score: float = 0.0
+    sharpness: float = 0.0
 
 
 @dataclass
@@ -81,23 +84,24 @@ class SelfieResult:
 def _detect_photo_task(path: str) -> list[PhotoFace]:
     """Runs in a worker process."""
     image = Image.open(path)
-    faces = get_engine().detect(image)
-    return [PhotoFace(to_bytes(f.embedding), f.box) for f in faces]
+    faces = get_engine().detect(image)  # num_jitters stays 1 for event photos
+    return [PhotoFace(to_bytes(f.embedding), f.box, height_px=f.height_px,
+                      det_score=f.det_score, sharpness=f.sharpness) for f in faces]
 
 
 def _detect_selfie_task(data: bytes) -> SelfieResult:
     """Runs in a worker process. Only ever returns a face when there is exactly one --
     docs/14: 'reject rather than guess the largest' when more than one face is found."""
     image = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
-    faces = get_engine().detect(image)
+    # Jittered descriptor for selfies only: this is the vector every event photo is
+    # compared against for the life of the event, so averaging several perturbed
+    # crops here buys stability everywhere downstream for one guest's worth of CPU.
+    faces = get_engine().detect(image, num_jitters=settings.selfie_jitters)
     if len(faces) != 1:
         return SelfieResult(faces_found=len(faces))
     face = faces[0]
-    left, top, right, bottom = face.box
-    height_px = max(0, bottom - top)
-    crop = face_crop(image, face.box)
     return SelfieResult(faces_found=1, embedding=to_bytes(face.embedding), box=face.box,
-                        height_px=height_px, blur_score=blur_score(crop))
+                        height_px=face.height_px, blur_score=face.sharpness)
 
 
 async def detect_selfie(data: bytes) -> SelfieResult:

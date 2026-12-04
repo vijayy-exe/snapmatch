@@ -1,4 +1,67 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
+
+## Phase 1 upgrade part 1 (matching accuracy) -- done, 4 Dec 2026
+From `../CHANGES_PHASE1_UPGRADE.md`. Matching no longer asks "is this face within
+the threshold of this guest" one guest at a time; it now resolves a whole photo
+across all guests at once, because the new rules need the runner-up.
+
+**What changed**
+- `faces` stores `height_px`/`det_score`/`sharpness` per face, and matching skips
+  faces below the configured gates (`SNAP_MIN_FACE_PX` 60; score and sharpness
+  default to **off** pending part 5). Such faces are still *stored* -- dropping
+  them would mean a rescan silently re-adds them.
+- `guest_vectors` replaces `guests.embedding` as the source of truth for who a
+  guest looks like: `selfie`, plus `confirmed` faces they said "Me" to, plus
+  `negative` faces they said "Not me" to. Distance to a guest is the distance to
+  their *nearest* vector, and a face nearer to a negative than to the guest is
+  refused outright. `guests.embedding` is kept as a fallback so a database that
+  has not been migrated still matches.
+- "One face, one guest": a face is a `strong` match only for its nearest guest,
+  only within `match_threshold`, and only if the second-nearest guest is at least
+  `SNAP_MATCH_MARGIN` (0.05) further away. Otherwise, within `maybe_threshold`, it
+  is held as `band="maybe"`. A guest gets at most one face per photo.
+- Rule 6 is enforced in one place (`SHOWN_TO_GUEST` in `app/guest/app.py`): a
+  `maybe` is never in the gallery, feed, zip, or behind a signed image URL.
+- "Not me" now also records a negative vector and re-matches, so dismissing a
+  lookalike clears them from *other* photos too, not just the one dismissed.
+- New: `rematch_event`/`rematch_guest`, and `python -m app.tools.rescan_faces` to
+  backfill the quality columns for already-indexed photos.
+
+**Measured on this Mac, 4 Dec 2026** (real engagement photo, dlib 20.0.1): 7
+faces found, `height_px` 156-222, `det_score` +0.056 to +0.457, `sharpness`
+768-1274. Two things follow, and both are why the two new gates ship **off**:
+`det_score` on genuinely good faces goes as low as +0.06, so a naive 0.2 cutoff
+would have discarded 4 of those 7 real faces; and event-photo `sharpness` is on
+a completely different scale (hundreds to thousands) from the existing selfie
+check's `60`, so that number must not be reused here. Part 5 sets both from data.
+`SNAP_SELFIE_JITTERS=10` costs **+45ms** on a selfie (495ms -> 540ms at 1280px):
+HOG detection dominates, not the descriptor, so this is comfortably inside T11's
+measured selfie p95 lines and is not a regression.
+
+**Bug found while writing the tests**: `_guest_vectors` originally read the
+`Guest.vectors` relationship, whose collection is already cached by the time
+"Not me" adds a negative and immediately re-matches -- so the negative was
+silently ignored and the rematch did nothing. It now queries `guest_vectors`
+directly. This is exactly the failure the "negative vector blocks a face" test
+was asked for, and it only showed up because the test re-matched in the same
+session the way the real route does.
+
+**Migration note, important**: `init_db()` calls `create_all()`, which creates
+missing *tables* but never adds a column to an existing one, and nothing ran
+Alembic on startup -- so the live database had never been stamped (no
+`alembic_version` row at all) and would have failed at query time with "no such
+column", not at startup. The live database (420 photos, 3,070 faces, 539
+matches) was backed up and brought up with
+`alembic stamp 624c679569db && alembic upgrade head`: its 3 guests' selfie
+vectors moved into `guest_vectors` and its 539 matches became `band="strong"`.
+`init_db()` now *detects* this drift and raises with the exact commands instead
+of failing later and more confusingly.
+
+**Deliberately not done**: the spec line "Delete my data, Reset my link and purge
+also delete `guest_vectors`" is applied to Delete-my-data and purge, but **not**
+to Reset-my-link. Reset my link only issues a new token; deleting that guest's
+vectors there would throw away their selfie and silently empty their gallery,
+which is not what resetting a link means. Flagged rather than guessed.
 
 ## T8 relay deploy -- done, and four real bugs found by deploying it, 3 Dec 2026
 The relay Worker from T8 had never actually been deployed (T8's own section

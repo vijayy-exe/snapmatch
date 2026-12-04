@@ -11,12 +11,12 @@ import time
 from datetime import datetime, timedelta
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import importing, mailer, pool, rate, seq, storage
 from .config import settings
-from .db import Event, Face, Guest, Match, Photo, SessionLocal, utcnow
+from .db import Event, Face, Guest, GuestVector, Match, Photo, SessionLocal, utcnow
 from .faces import distances, from_bytes
 
 WATCH_FOLDER_INTERVAL = 10  # docs/13 O5 "Watch a folder... every 10s"
@@ -24,54 +24,282 @@ WATCH_FOLDER_INTERVAL = 10  # docs/13 O5 "Watch a folder... every 10s"
 log = logging.getLogger("snapmatch.worker")
 
 
-def match_guest(db: Session, guest: Guest) -> int:
-    """Compare a guest against every face already indexed in the event. Returns number of new matches."""
-    event = db.get(Event, guest.event_id)
-    rows = db.execute(select(Face.photo_id, Face.embedding).where(Face.event_id == guest.event_id)).all()
-    if not rows:
+def _matchable(face: Face) -> bool:
+    """Whether a stored face is good enough to carry an identity.
+
+    A face is kept in the database either way -- dropping it would mean the photo
+    gets re-detected on a rescan and the face silently reappears -- but a 20px,
+    motion-blurred face at the back of a crowd is noise, and matching against it
+    only produces false matches for whoever it happens to land nearest.
+
+    height_px == 0 means "written before these columns existed": such a face is
+    matched (the old behaviour) rather than silently dropped from every gallery
+    until someone runs app.tools.rescan_faces.
+    """
+    if face.height_px and face.height_px < settings.min_face_px:
+        return False
+    if settings.min_det_score and face.det_score < settings.min_det_score:
+        return False
+    if settings.min_face_sharpness and face.sharpness and face.sharpness < settings.min_face_sharpness:
+        return False
+    return True
+
+
+def _guest_vectors(db: Session, event_id: int) -> dict[int, dict[str, np.ndarray]]:
+    """Per guest: the stack of vectors they are, and the stack they are not.
+
+    Falls back to Guest.embedding for a guest with no `selfie` row yet, so a
+    database that has not been through the phase 1 migration still matches.
+
+    Queried straight from guest_vectors rather than through Guest.vectors on
+    purpose: callers add a vector and immediately re-match (that is exactly what
+    "Not me" does), and a relationship collection loaded earlier in the same
+    session would still be the pre-insert one -- so the new negative would be
+    silently ignored and the rematch would appear to do nothing.
+    """
+    guests = db.scalars(select(Guest).where(Guest.event_id == event_id)).all()
+    if not guests:
+        return {}
+    by_guest: dict[int, dict[str, list[np.ndarray]]] = {
+        g.id: {"positive": [], "negative": []} for g in guests}
+    rows = db.execute(
+        select(GuestVector.guest_id, GuestVector.kind, GuestVector.vector)
+        .where(GuestVector.guest_id.in_(list(by_guest)))
+    ).all()
+    for guest_id, kind, vector in rows:
+        bucket = "negative" if kind == "negative" else "positive"
+        if kind in ("selfie", "confirmed", "negative"):
+            by_guest[guest_id][bucket].append(from_bytes(vector))
+    out: dict[int, dict[str, np.ndarray]] = {}
+    for g in guests:
+        positive = by_guest[g.id]["positive"]
+        negative = by_guest[g.id]["negative"]
+        if not positive and g.embedding:
+            positive = [from_bytes(g.embedding)]
+        if not positive:
+            continue
+        out[g.id] = {
+            "positive": np.stack(positive),
+            "negative": np.stack(negative) if negative else np.zeros((0, 128), dtype=np.float32),
+        }
+    return out
+
+
+def _face_to_guest_distance(face_vec: np.ndarray, vecs: dict[str, np.ndarray]) -> float | None:
+    """Distance from one face to one guest, or None if the guest has rejected it.
+
+    The distance is to the *nearest* of the guest's own vectors, so a guest who has
+    confirmed themselves in this venue's light matches other photos from the same
+    event far better than their one selfie at the door would.
+
+    A face nearer to something the guest said "Not me" to than to the guest
+    themselves is rejected outright -- this is what stops a sibling's face
+    reappearing every time matching re-runs.
+    """
+    own = float(distances(face_vec, vecs["positive"]).min())
+    if vecs["negative"].size:
+        if float(distances(face_vec, vecs["negative"]).min()) <= own:
+            return None
+    return own
+
+
+def _desired_matches(db: Session, event: Event, photos: list[Photo]) -> dict[tuple[int, int], tuple[float, str]]:
+    """Work out what the matches for these photos *should* be, from scratch.
+
+    Deliberately computed across all guests at once rather than one guest at a
+    time, because "one face, one guest" needs the runner-up: a face only becomes a
+    strong match if its best guest is clearly better than the second best. Two
+    siblings who are near-equidistant from one face therefore get a `maybe` each
+    and an "Is this you?" prompt, instead of the photo appearing in both galleries.
+
+    Returns {(guest_id, photo_id): (distance, band)}.
+    """
+    vectors = _guest_vectors(db, event.id)
+    desired: dict[tuple[int, int], tuple[float, str]] = {}
+    if not vectors:
+        return desired
+    for photo in photos:
+        faces = [f for f in photo.faces if _matchable(f)]
+        if not faces:
+            continue
+        # best_per_guest: this guest's single best face in this photo (rule 5 -- a
+        # guest matches at most one face per photo, however many they resemble).
+        best_per_guest: dict[int, tuple[float, str]] = {}
+        for face in faces:
+            face_vec = from_bytes(face.embedding)
+            ranked = []
+            for guest_id, vecs in vectors.items():
+                dist = _face_to_guest_distance(face_vec, vecs)
+                if dist is not None:
+                    ranked.append((dist, guest_id))
+            if not ranked:
+                continue
+            ranked.sort()
+            nearest_dist, nearest_guest = ranked[0]
+            runner_up = ranked[1][0] if len(ranked) > 1 else None
+            clear = runner_up is None or (runner_up - nearest_dist) >= settings.match_margin
+            if nearest_dist <= event.match_threshold and clear:
+                band = "strong"
+            elif nearest_dist <= event.maybe_threshold:
+                band = "maybe"
+            else:
+                continue
+            previous = best_per_guest.get(nearest_guest)
+            if previous is None or nearest_dist < previous[0]:
+                best_per_guest[nearest_guest] = (nearest_dist, band)
+        for guest_id, (dist, band) in best_per_guest.items():
+            desired[(guest_id, photo.id)] = (dist, band)
+    return desired
+
+
+def _reconcile(db: Session, event: Event, photos: list[Photo],
+               desired: dict[tuple[int, int], tuple[float, str]]) -> int:
+    """Make the stored matches for these photos equal `desired`, preserving the
+    things that are the guest's own decisions or already-sent state.
+
+    Rows the guest has decided on themselves are never deleted: `confirmed` ("Me")
+    because they have told us the truth about it, and `hidden` ("Not me") because
+    G8's "Not me list" offers restoring it and needs the row to still exist --
+    "Not me" also adds a negative vector, which would otherwise make the very next
+    recompute delete the row the guest might want back. `notified` survives on
+    rows that stay, so nobody is emailed twice about the same photo.
+    """
+    photo_ids = {p.id for p in photos}
+    if not photo_ids:
         return 0
-    matrix = np.stack([from_bytes(r.embedding) for r in rows])
-    d = distances(from_bytes(guest.embedding), matrix)
-    best: dict[int, float] = {}
-    for (photo_id, _), dist in zip(rows, d):
-        if dist <= event.match_threshold and dist < best.get(photo_id, 9):
-            best[photo_id] = float(dist)
-    return _add_matches(db, guest.id, best)
+    existing = db.scalars(select(Match).where(Match.photo_id.in_(photo_ids))).all()
+    by_key = {(m.guest_id, m.photo_id): m for m in existing}
+    added = 0
+    for key, match in by_key.items():
+        if match.confirmed or match.hidden:
+            continue  # the guest's own answer wins over anything computed
+        if key not in desired:
+            db.delete(match)
+    for key, (dist, band) in desired.items():
+        match = by_key.get(key)
+        if match is None:
+            guest_id, photo_id = key
+            db.add(Match(guest_id=guest_id, photo_id=photo_id, distance=dist, band=band,
+                         seq=seq.next_match_seq(db, event.id)))
+            added += 1
+        elif not match.confirmed:
+            match.distance = dist
+            match.band = band
+    return added
 
 
 def match_photo(db: Session, photo: Photo) -> int:
-    """Compare faces of a newly indexed photo against every guest of the event."""
+    """Recompute matches for one newly indexed photo. Returns new matches added."""
     event = photo.event
-    guests = db.scalars(select(Guest).where(Guest.event_id == photo.event_id)).all()
-    if not guests or not photo.faces:
+    if event is None:
         return 0
-    faces = np.stack([from_bytes(f.embedding) for f in photo.faces])
-    total = 0
-    for g in guests:
-        d = distances(from_bytes(g.embedding), faces)
-        dist = float(d.min())
-        if dist <= event.match_threshold:
-            total += _add_matches(db, g.id, {photo.id: dist})
-    return total
+    desired = _desired_matches(db, event, [photo])
+    return _reconcile(db, event, [photo], desired)
 
 
-def _add_matches(db: Session, guest_id: int, best: dict[int, float]) -> int:
-    existing = set(db.scalars(select(Match.photo_id).where(Match.guest_id == guest_id)).all())
-    added = 0
-    if best:
-        event_id = db.get(Guest, guest_id).event_id
-    for photo_id, dist in best.items():
-        if photo_id not in existing:
-            db.add(Match(guest_id=guest_id, photo_id=photo_id, distance=dist,
-                         seq=seq.next_match_seq(db, event_id)))
-            added += 1
-    return added
+def _photos_with_faces(db: Session, event_id: int) -> list[Photo]:
+    return db.scalars(
+        select(Photo).where(Photo.event_id == event_id, Photo.face_count > 0).order_by(Photo.id)
+    ).all()
+
+
+def rematch_event(db: Session, event_id: int) -> int:
+    """Recompute every match in one event from scratch.
+
+    Event-wide rather than per-guest on purpose: "one face, one guest" means one
+    guest's answer legitimately changes other guests' matches. If A confirms a
+    face, B -- who was a `maybe` on that same face -- should lose it. A per-guest
+    recompute could not see that.
+
+    Cheap enough to do outright at wedding scale: a few thousand faces against a
+    few dozen guests is a NumPy distance matrix of well under a million floats.
+    """
+    event = db.get(Event, event_id)
+    if event is None:
+        return 0
+    photos = _photos_with_faces(db, event_id)
+    desired = _desired_matches(db, event, photos)
+    return _reconcile(db, event, photos, desired)
+
+
+def rematch_guest(db: Session, guest_id: int) -> int:
+    """Recompute after one guest's vectors change (new selfie, Me, Not me).
+
+    Delegates to the whole event for the reason explained in rematch_event.
+    """
+    guest = db.get(Guest, guest_id)
+    if guest is None:
+        return 0
+    return rematch_event(db, guest.event_id)
+
+
+def nearest_face(db: Session, guest: Guest, photo_id: int) -> Face | None:
+    """The face in this photo that this guest best matches.
+
+    Matches record a photo, not a face, so this recovers which face a decision like
+    "Not me" is actually about. Skips faces the guest has already rejected, so
+    dismissing one lookalike in a photo points at the next one rather than the same
+    one forever.
+    """
+    vectors = _guest_vectors(db, guest.event_id)
+    vecs = vectors.get(guest.id)
+    if vecs is None:
+        return None
+    faces = db.scalars(select(Face).where(Face.photo_id == photo_id)).all()
+    best: tuple[float, Face] | None = None
+    for face in faces:
+        if not _matchable(face):
+            continue
+        dist = _face_to_guest_distance(from_bytes(face.embedding), vecs)
+        if dist is None:
+            continue
+        if best is None or dist < best[0]:
+            best = (dist, face)
+    return best[1] if best else None
+
+
+def add_guest_vector(db: Session, guest_id: int, kind: str, vector: bytes,
+                     source_face_id: int | None = None) -> None:
+    """Record one more thing a guest does (`confirmed`) or does not (`negative`)
+    look like. Idempotent per source face, so tapping twice does not stack rows."""
+    if source_face_id is not None:
+        existing = db.scalar(select(GuestVector).where(
+            GuestVector.guest_id == guest_id, GuestVector.kind == kind,
+            GuestVector.source_face_id == source_face_id))
+        if existing is not None:
+            return
+    db.add(GuestVector(guest_id=guest_id, kind=kind, vector=vector, source_face_id=source_face_id))
+
+
+def drop_guest_vectors(db: Session, guest_id: int, kind: str, source_face_id: int) -> None:
+    """Undo one add_guest_vector -- used when a guest restores a photo they had
+    dismissed, so the negative that dismissal created stops rejecting that face."""
+    db.query(GuestVector).filter(
+        GuestVector.guest_id == guest_id, GuestVector.kind == kind,
+        GuestVector.source_face_id == source_face_id).delete(synchronize_session=False)
+
+
+def match_guest(db: Session, guest: Guest) -> int:
+    """Match a guest who has just signed up against everything already indexed.
+
+    Returns the number of photos now visible to *this* guest, not the number of
+    rows written across the event -- it is shown to the guest as "N photos found".
+    """
+    rematch_event(db, guest.event_id)
+    db.flush()
+    return db.scalar(
+        select(func.count()).select_from(Match)
+        .where(Match.guest_id == guest.id, Match.hidden.is_(False),
+               (Match.band == "strong") | (Match.confirmed.is_(True)))
+    ) or 0
 
 
 def _apply_detection_result(db: Session, photo: Photo, found: list) -> None:
     for f in found:
         db.add(Face(photo_id=photo.id, event_id=photo.event_id, embedding=f.embedding,
-                    box=",".join(map(str, f.box))))
+                    box=",".join(map(str, f.box)),
+                    height_px=getattr(f, "height_px", 0), det_score=getattr(f, "det_score", 0.0),
+                    sharpness=getattr(f, "sharpness", 0.0)))
     photo.face_count = len(found)
     photo.status = "done"
     db.flush()
@@ -195,6 +423,11 @@ def purge_expired(db: Session) -> int:
     for event in db.scalars(select(Event)).all():
         if event.expires_at <= now:
             storage.delete_event(event.id)
+            # guest_vectors before faces: its rows reference faces.id, and this is a
+            # bulk delete, so nothing else would clear them. They hold face vectors
+            # derived from guests, so the retention purge has to take them too.
+            guest_ids = select(Guest.id).where(Guest.event_id == event.id)
+            db.query(GuestVector).filter(GuestVector.guest_id.in_(guest_ids)).delete(synchronize_session=False)
             db.query(Face).filter(Face.event_id == event.id).delete()
             db.delete(event)
             removed += 1

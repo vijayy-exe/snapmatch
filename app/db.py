@@ -9,7 +9,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import (Boolean, Float, ForeignKey, Integer, LargeBinary, String, Text,
-                        UniqueConstraint, create_engine, DateTime, event as sa_event)
+                        UniqueConstraint, create_engine, DateTime, event as sa_event, inspect)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from .config import settings
@@ -49,6 +49,11 @@ class Event(Base):
     public_id: Mapped[str] = mapped_column(String(40), unique=True, default=lambda: secrets.token_urlsafe(8))
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | live | closed | archived
     match_threshold: Mapped[float] = mapped_column(Float, default=lambda: settings.match_threshold)
+    # Faces between match_threshold and this are "maybe": never shown, only offered
+    # as "Is this you?" candidates. Per-event so an organiser who loosens or tightens
+    # strictness moves both lines together.
+    maybe_threshold: Mapped[float] = mapped_column(
+        Float, default=lambda: settings.match_threshold + settings.maybe_gap)
     retention_days: Mapped[int] = mapped_column(Integer, default=lambda: settings.default_retention_days)
     guests_open: Mapped[bool] = mapped_column(Boolean, default=True)
     # Branding (docs/12-design-system.md "Branding and white label")
@@ -107,6 +112,13 @@ class Face(Base):
     event_id: Mapped[int] = mapped_column(Integer, index=True)  # denormalised for fast lookup
     embedding: Mapped[bytes] = mapped_column(LargeBinary)  # float32 vector
     box: Mapped[str] = mapped_column(String(60))  # "left,top,right,bottom" in original pixels
+    # Quality signals from detection. A face below the configured gates is still
+    # stored (so it is never silently re-detected or lost) but is never matched --
+    # see app/matching.py's _matchable. 0 means "not measured yet": rows written
+    # before this column existed, filled in by `python -m app.tools.rescan_faces`.
+    height_px: Mapped[int] = mapped_column(Integer, default=0)
+    det_score: Mapped[float] = mapped_column(Float, default=0.0)
+    sharpness: Mapped[float] = mapped_column(Float, default=0.0)
     photo: Mapped[Photo] = relationship(back_populates="faces")
 
 
@@ -133,6 +145,35 @@ class Guest(Base):
     # is what makes "Delete my data" (docs/14) actually remove every trace of it,
     # not just the Guest row itself.
     mail_log: Mapped[list["MailLog"]] = relationship(back_populates="guest", cascade="all, delete-orphan")
+    # Same reason as mail_log: these hold face vectors derived from this guest, so
+    # "Delete my data" and the retention purge must take them with the Guest row.
+    vectors: Mapped[list["GuestVector"]] = relationship(back_populates="guest", cascade="all, delete-orphan")
+
+
+class GuestVector(Base):
+    """Every face vector known for one guest, not just their original selfie.
+
+    - `selfie`: from the selfie they took (part 2 stores the mean of several frames).
+    - `confirmed`: a face from an event photo they said "Me" to. These make matching
+      better over the event: the same person in that venue's light, at that angle,
+      wearing what they are actually wearing, is a far better reference than one
+      selfie taken at the door.
+    - `negative`: a face they said "Not me" to. Matching rejects a face that is
+      nearer to one of these than to the guest's own vectors, which is what stops a
+      sibling's face coming back after it has been dismissed once.
+
+    Still only vectors -- no image is ever stored (CLAUDE.md privacy rule 3).
+    """
+    __tablename__ = "guest_vectors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    guest_id: Mapped[int] = mapped_column(ForeignKey("guests.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # selfie | confirmed | negative
+    vector: Mapped[bytes] = mapped_column(LargeBinary)
+    # Which face this came from, for confirmed/negative. Nullable: a selfie vector has
+    # no source face, and the face may later be deleted with its photo.
+    source_face_id: Mapped[int | None] = mapped_column(ForeignKey("faces.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    guest: Mapped[Guest] = relationship(back_populates="vectors")
 
 
 class Match(Base):
@@ -144,6 +185,13 @@ class Match(Base):
     distance: Mapped[float] = mapped_column(Float)
     notified: Mapped[bool] = mapped_column(Boolean, default=False)
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)  # guest said "not me"
+    # "strong" = shown to the guest; "maybe" = past match_threshold but within
+    # maybe_threshold, so only offered as an "Is this you?" candidate and never in
+    # the gallery, feed, zip or a signed image URL.
+    band: Mapped[str] = mapped_column(String(20), default="strong", index=True)
+    # The guest themselves said "Me" to this one. Outranks band: a confirmed match is
+    # always shown, and a recompute must never drop it.
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     # Increasing per-event cursor, same purpose and caveat as Photo.seq above.
     seq: Mapped[int] = mapped_column(Integer, default=0, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -202,9 +250,42 @@ if settings.database_url.startswith("sqlite"):
         cursor.close()
 
 
+def schema_drift() -> list[str]:
+    """Columns the models declare that the database does not actually have.
+
+    create_all() below creates missing *tables* but never adds a column to a table
+    that already exists, and nothing runs Alembic on startup -- so before phase 1
+    an existing database silently kept the old `faces`/`matches`/`events` shape and
+    would have failed at query time with "no such column", not at startup. This
+    turns that into one clear message naming the fix.
+    """
+    inspector = inspect(engine)
+    have = set(inspector.get_table_names())
+    missing: list[str] = []
+    for table in Base.metadata.sorted_tables:
+        if table.name not in have:
+            continue  # create_all handles a wholly missing table
+        actual = {c["name"] for c in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name not in actual:
+                missing.append(f"{table.name}.{column.name}")
+    return missing
+
+
 def init_db() -> None:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
+    drift = schema_drift()
+    if drift:
+        raise RuntimeError(
+            "This database is missing columns the code expects: "
+            + ", ".join(drift)
+            + ".\nIt was created before a schema change and needs migrating. If it has "
+            "never been under Alembic (no alembic_version table), stamp it at the "
+            "revision it actually matches first, then upgrade:\n"
+            "    alembic stamp 624c679569db && alembic upgrade head\n"
+            "Back the database up first -- it is the only copy of the event's matches."
+        )
 
 
 def get_db():
