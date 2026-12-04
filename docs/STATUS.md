@@ -1,5 +1,50 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Phase 1 upgrade part 5 (measure and set the values) -- harness done, the run is blocked on real data, 4 Dec 2026
+`bench/rules_eval.py` is written and **verified working end to end**, but the
+numbers it exists to produce do not exist yet, and nothing here can invent them.
+
+**Why it is a new script rather than an extension of `accuracy_eval.py`**: the two
+measure genuinely different things. `accuracy_eval.py` (docs/16 B7) sweeps a raw
+threshold against its own nearest-face logic, to calibrate the *selfie* checks.
+`rules_eval.py` measures the phase 1 rule set, which cannot be evaluated by
+comparing one distance to one threshold at all -- "one face, one guest", the
+margin against the runner-up and the `maybe` band all interact, and whether a
+guest is shown a photo depends on the *other* guests present. So it does not
+reimplement any of it: it seeds a throwaway SQLite database, calls the real
+`matching.rematch_event`, and reads the `Match` rows back. Whatever ships is what
+gets measured, bugs included.
+
+It sweeps `match_threshold` x `SNAP_MATCH_MARGIN` x `SNAP_MIN_FACE_PX` x jitters,
+reports precision, recall, **wrong photos per guest** and the maybe count per
+setting, writes a CSV and (with `--html`) a page of every false match and miss as
+thumbnails, and `--pick --min-precision 0.98` prints the best-recall setting that
+clears that bar. When nothing clears it, it says so and refuses to recommend
+anything rather than quietly returning the least-bad option.
+
+**Verified on synthetic data, 4 Dec 2026**: run against a 3-photo, 2-person set
+built from `tests/fixtures/` (Obama/Biden), including a genuine two-face photo.
+The whole path works -- detection, seeding, the real matcher, scoring, `--pick`,
+`--html`, and the "nothing reaches this precision" branch. It scored
+precision 1.000 / recall 1.000, **which is exactly why that result is worthless as
+a calibration**: two obviously different people are the easy case. The synthetic
+set was deleted afterwards so it cannot later be mistaken for real data.
+
+**Needs from Vijay (D5, new in `bench/README.md`)**: `bench/data/small/` with 8-10
+consenting people, 3 selfies each, and photos they are in **plus lookalikes --
+siblings and cousins especially**. Without near-lookalikes the margin rule cannot
+be measured at all, because nothing is ever ambiguous. Until that exists:
+- `SNAP_MATCH_MARGIN` 0.05, `SNAP_MIN_FACE_PX` 60, `SNAP_MAYBE_GAP` 0.05 and
+  `SNAP_SELFIE_JITTERS` 10 remain **unmeasured starting points**, marked as such
+  in `app/config.py`. They are not facts and are not in CLAUDE.md's "Matching
+  facts", which still holds only the 27 Nov measurements.
+- `SNAP_MIN_DET_SCORE` and `SNAP_MIN_FACE_SHARPNESS` stay **off** (0). Part 1's
+  real-photo measurement is the reason: good faces scored as low as +0.06, so a
+  plausible cutoff would have discarded most of them.
+
+The spec's "run it once before part 1 (baseline) and again after part 4" could not
+be done: there was no data to baseline against, then or now.
+
 ## Phase 1 upgrade parts 2-4 (frames, straight to photos, "Is this you?") -- done, 4 Dec 2026
 
 **Part 2, several frames per selfie.** `POST /api/e/<id>/selfie` now takes one *or

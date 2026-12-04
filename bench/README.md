@@ -20,6 +20,14 @@ python bench/bench_engine.py --help
 | D2 Volume | `bench/data/volume/` | 5,000+ JPEGs, any content, faces not required to be labelled |
 | D3 Synthetic vectors | nothing to provide | `bench_search.py` generates its own 100k random unit vectors |
 | D4 Hard cases | tagged rows inside D1's `labels.csv` | bridal makeup, side angles, dim light, small faces, glasses, children |
+| D5 Rules set | `bench/data/small/` | `labels.csv` (**photo,people** -- several people per photo, separated by `;`), `selfies/<person>/1.jpg 2.jpg 3.jpg`, `photos/*.jpg` -- 8-10 consenting people, 3 selfies each, photos they are in **plus lookalikes: siblings and cousins especially** |
+
+D5 is a different shape from D1 on purpose. The phase 1 rules ("one face, one
+guest", the margin against the runner-up, the `maybe` band) can only be measured
+when a photo's *full* cast is known and when people who genuinely look alike are
+present -- a dataset of easily distinguishable strangers scores near-perfectly
+and tells you nothing. `bench/rules_eval.py` reads D5; `bench/accuracy_eval.py`
+reads D1.
 
 **Never commit D1 or D4 photos.** Every script falls back to the small, already-committed
 `tests/fixtures/*.jpg` when its real data folder is empty, so you can smoke-test
@@ -66,6 +74,11 @@ python bench/soak.py --duration 7200 --photos 5000
 
 # B7: needs bench/data/faces/labels.csv -- see the layout above
 python bench/accuracy_eval.py
+
+# Phase 1 part 5: pick the new matching values. Needs bench/data/small/ (D5).
+# Runs the real app.matching rules, not a copy of them.
+python bench/rules_eval.py --data bench/data/small
+python bench/rules_eval.py --data bench/data/small --pick --min-precision 0.98 --html
 ```
 
 ### A note on B4's rate limiter
