@@ -289,3 +289,47 @@ def test_a_nearer_late_guest_removes_the_photo_from_the_first_guests_feed(db, gu
     # The late guest has it instead.
     assert guest_client.get("/api/g/feed",
                             headers={"X-Guest-Token": late.token}).json()["ids"] == [photo.id]
+
+
+# --------------------------------------------------------------------------
+# Stored-original cap (5 Dec): the difference between 32.5 GB and 5.6 GB for a
+# 4,000-photo event on a laptop that has to last the whole day.
+# --------------------------------------------------------------------------
+
+def test_stored_original_is_capped_and_dimensions_match_the_file(db, monkeypatch):
+    """The reported width/height must describe the *stored* file, not the upload.
+
+    Face boxes are recorded in the coordinate space of the image that gets
+    detected -- which is this file -- and the face-crop route scales them by
+    web.width / photo.width. Reporting the pre-cap size would skew every crop.
+    """
+    from app import storage
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "original_max_side", 800)
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 2000), color=(90, 120, 150)).save(buf, "JPEG")
+
+    make_organiser(db)
+    event = make_event(db)
+    key, w, h, _ = storage.save_photo(event.id, buf.getvalue())
+
+    assert (w, h) == (800, 533), "reported size must be the capped size"
+    with Image.open(storage.photo_path(event.id, key, "original")) as stored:
+        assert stored.size == (w, h), "and must match the file actually on disk"
+
+
+def test_original_cap_can_be_turned_off(db, monkeypatch):
+    """SNAP_ORIGINAL_MAX_SIDE=0 keeps the full resolution, for anyone who wants
+    the working copy to be an archive too."""
+    from app import storage
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "original_max_side", 0)
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 2000), color=(90, 120, 150)).save(buf, "JPEG")
+
+    make_organiser(db)
+    event = make_event(db)
+    _, w, h, _ = storage.save_photo(event.id, buf.getvalue())
+    assert (w, h) == (3000, 2000)

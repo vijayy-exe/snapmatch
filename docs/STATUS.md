@@ -1,5 +1,45 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Stored originals capped at 2400px -- 5 Dec 2026
+Vijay's call, after the measurements below: he is planning 4,000+ photos and the
+laptop has 31 GB free on a disk already 85% full. Measured per photo on real
+engagement photos:
+
+| Policy | Per photo | 4,000 photos | 8,000 |
+|--------|-----------|--------------|-------|
+| full original, q95 (before) | 7.9 MB | 32.5 GB | 65 GB |
+| **capped 2400px, q90 (now)** | **1.4 MB** | **5.6 GB** | **11 GB** |
+| no original at all | 377 KB | 1.5 GB | 3.1 GB |
+
+`SNAP_ORIGINAL_MAX_SIDE` (default 2400) and `SNAP_ORIGINAL_QUALITY` (90); set the
+side to 0 to keep full resolution. This costs matching nothing -- detection
+downsamples to `max_detect_side` (2000) regardless -- and the photographer still
+holds the true originals. This folder is a working copy, not the archive.
+
+Verified on a real 9.7 MB photo: 1.41 MB stored in total (original 1,049 KB, web
+371 KB, thumb 28 KB), reported dimensions match the file on disk, and detection
+still works -- it actually found **9 faces where the full-res copy found 7**,
+since the downsample to 2000px is now 1.2x rather than 3x.
+
+**The part that needed care, and nearly went wrong silently.** Face boxes are
+stored in the coordinate space of the image that gets detected, which is this
+file. Two consequences:
+1. `save_photo` now reports the **capped** dimensions, not the uploaded ones.
+   Reporting the pre-cap size would have skewed every "Is this you?" crop, since
+   that route scales boxes by `web.width / photo.width`. Covered by a test.
+2. **`SNAP_MIN_FACE_PX` changed meaning.** The same faces measure 156-222px when
+   the original is ~6000px but only 62-155px once it is capped at 2400. The old
+   default of 60 therefore went from generous to sitting right on top of real
+   faces in group shots -- which would have quietly cost guests photos, with no
+   error anywhere. Default lowered to **40**. It is still an unmeasured
+   placeholder; part 5 must measure it in whatever storage setting is actually in
+   use, because the number is not portable between them.
+
+Photos imported **before** this change keep their full-resolution originals and
+their boxes in that larger space; old and new coexist correctly because each
+photo's `width`/`height` describes its own stored file. The existing 420 photos
+still occupy 3.3 GB, which is fine within the new budget.
+
 ## Matching made ~20x faster, so event size is no longer compute-bound -- 5 Dec 2026
 Prompted by Vijay asking how many photos an event can hold, and answering 4,000+.
 Measured first, then fixed.

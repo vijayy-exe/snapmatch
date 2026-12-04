@@ -42,8 +42,19 @@ def save_photo(event_id: int, data: bytes) -> tuple[str, int, int, str]:
     key = uuid.uuid4().hex
     folder = event_dir(event_id) / key
     folder.mkdir(parents=True, exist_ok=True)
-    img.save(folder / "original.jpg", "JPEG", quality=95)
+    # The stored "original" is capped (settings.original_max_side) unless that is
+    # set to 0. At a wedding's scale this is the difference between 32.5 GB and
+    # 5.6 GB for 4,000 photos, on a laptop that has to survive the whole day. It
+    # costs matching nothing -- detection downsamples to max_detect_side (2000)
+    # regardless -- and the photographer still holds the true originals.
+    if settings.original_max_side:
+        img.thumbnail((settings.original_max_side, settings.original_max_side))
+    img.save(folder / "original.jpg", "JPEG", quality=settings.original_quality)
     _write_variants(img, folder)
+    # Deliberately the *stored* dimensions, not the uploaded ones: face boxes are
+    # recorded in the coordinate space of the image that gets detected, which is
+    # this file, and the face-crop route scales boxes by web.width / photo.width.
+    # Reporting the pre-cap size here would silently skew every crop.
     return key, img.width, img.height, sha1_of(data)
 
 

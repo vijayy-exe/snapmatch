@@ -37,6 +37,14 @@ class Settings:
         # Face matching
         self.match_threshold = float(_env("SNAP_MATCH_THRESHOLD", "0.55"))
         self.max_detect_side = int(_env("SNAP_MAX_DETECT_SIDE", "2000"))
+        # Longest side of the stored "original" (0 = keep the full resolution).
+        # Measured 5 Dec on real engagement photos: a full-res q95 copy is 7.6 MB,
+        # the same photo capped at 2400px/q90 is 1.0 MB -- 4,000 photos is 32.5 GB
+        # against 5.6 GB. The cap costs matching nothing (detection downsamples to
+        # max_detect_side = 2000 anyway) and the photographer keeps the true
+        # originals; this folder is a working copy, not the archive.
+        self.original_max_side = int(_env("SNAP_ORIGINAL_MAX_SIDE", "2400"))
+        self.original_quality = int(_env("SNAP_ORIGINAL_QUALITY", "90"))
         self.detect_upsample = int(_env("SNAP_DETECT_UPSAMPLE", "1"))
         # Phase 1 upgrade (CHANGES_PHASE1_UPGRADE.md part 1). Every value here is a
         # starting point only -- part 5's bench/accuracy_eval.py sweep sets the real
@@ -50,7 +58,15 @@ class Settings:
         # confidently detected than this is still stored, but never matched -- a 20px
         # blurry face in a crowd carries no reliable identity and only adds false
         # matches. Score and sharpness default to 0 (off) until part 5 measures them.
-        self.min_face_px = int(_env("SNAP_MIN_FACE_PX", "60"))
+        # NOTE this is in the coordinate space of the *stored* original, so its
+        # meaning moves with original_max_side above. Measured 5 Dec on one real
+        # engagement photo: the same faces are 156-222px tall when the original is
+        # kept at ~6000px, but only 62-155px once it is capped at 2400 -- so the
+        # old default of 60 went from generous to sitting right on top of genuine
+        # faces in group shots, which would silently cost guests photos. Lowered
+        # to 40 (~1.7% of a 2400px long side) until part 5 measures it properly,
+        # in whatever storage setting is actually in use.
+        self.min_face_px = int(_env("SNAP_MIN_FACE_PX", "40"))
         self.min_det_score = float(_env("SNAP_MIN_DET_SCORE", "0"))
         self.min_face_sharpness = float(_env("SNAP_MIN_FACE_SHARPNESS", "0"))
         # How much nearer the best guest must be than the second best for a face to be
