@@ -7,3 +7,4 @@ data/
 tests/fixtures/
 .env
 snapmatch2/
+.DS_Store
