@@ -1,5 +1,44 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Matching made ~20x faster, so event size is no longer compute-bound -- 5 Dec 2026
+Prompted by Vijay asking how many photos an event can hold, and answering 4,000+.
+Measured first, then fixed.
+
+`rematch_event` runs on **every guest signup and every "Me"/"Not me" tap**, so its
+cost is felt directly by a guest waiting. `_desired_matches` looped over faces x
+guests in Python with a NumPy call per pair. Measured on this Mac (8 cores, 8 GB),
+synthetic events at 7.3 faces/photo, which is what the real engagement set averages:
+
+| Photos | Guests | Before | After |
+|-------|--------|--------|-------|
+| 2,000 | 150 | 6.7s | **0.38s** |
+| 4,000 | 150 | 14.7s | **0.75s** |
+| 6,000 | 200 | -- | **1.23s** |
+| 8,000 | 200 | -- | **1.65s** |
+
+Now one matmul per chunk of faces (`||a-b||^2 = |a|^2 + |b|^2 - 2a.b`, chunked at
+4,096 faces to bound memory) instead of a per-pair Python loop. **In float64 on
+purpose**: in float32 that identity loses enough precision at these distances
+(0.3-1.0) to flip a decision sitting exactly on a threshold.
+
+**Verified behaviour-identical on the real 420-photo event**, not just by the test
+suite: same 930 matches, identical keys, **zero band differences**, max distance
+delta 6.1e-08 (float32 -> float64 rounding, in the new code's favour). A new test
+covers a 14-face crowd scene against 12 guests, since the vectorised version is
+faster but much easier to get subtly wrong than the old loop.
+
+Also fixed a `RuntimeWarning` from `inf - inf` where a face is rejected by every
+guest. The outcome was already right; the nan was noise.
+
+**What this leaves**: event size is now limited by **disk**, not compute. At 7.9 MB
+per photo (originals at q95 are 95% of it), 4,000 photos is 32.5 GB against 31 GB
+free on a disk already 85% full. Measured alternatives on real photos: capping the
+stored original at 2,400px/q90 gives 1.36 MB/photo (4,000 -> 5.6 GB), and not
+storing originals at all gives 377 KB/photo (4,000 -> 1.5 GB). That is a product
+decision -- it changes what guests could ever be offered and what
+`app.tools.rescan_faces` can re-read -- so it is Vijay's call, not one to make
+quietly in the storage layer.
+
 ## Broken-image question marks in the guest gallery -- fixed, 5 Dec 2026
 Found by Vijay testing on a real phone, not by any test: some photos in a guest's
 grid showed as broken-image question marks.

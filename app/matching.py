@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import defaultdict
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -103,10 +104,48 @@ def _face_to_guest_distance(face_vec: np.ndarray, vecs: dict[str, np.ndarray]) -
     return own
 
 
+FACE_CHUNK = 4096  # bounds the distance matrix to a few MB per chunk
+
+
+def _stack_owned(blocks: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """One matrix of every guest's vectors, plus which guest owns each row."""
+    rows, owners = [], []
+    for index, block in enumerate(blocks):
+        if block.size:
+            rows.append(np.asarray(block, dtype=np.float64))
+            owners.append(np.full(len(block), index, dtype=np.int32))
+    if not rows:
+        return np.zeros((0, 128)), np.zeros(0, dtype=np.int32)
+    return np.concatenate(rows), np.concatenate(owners)
+
+
+def _min_distance_per_guest(faces: np.ndarray, vecs: np.ndarray, owners: np.ndarray,
+                            guest_count: int) -> np.ndarray:
+    """(len(faces), guest_count) -- each face's distance to each guest's nearest vector.
+
+    One matmul for the whole block instead of a Python loop with a NumPy call per
+    (face, guest) pair. Uses ||a-b||^2 = |a|^2 + |b|^2 - 2a.b, in float64: in
+    float32 that identity loses enough precision (these distances sit around
+    0.3-1.0) to flip a decision sitting right on a threshold.
+    """
+    out = np.full((len(faces), guest_count), np.inf)
+    if not len(vecs) or not len(faces):
+        return out
+    gram = faces @ vecs.T
+    d2 = (faces * faces).sum(1)[:, None] + (vecs * vecs).sum(1)[None, :] - 2.0 * gram
+    np.maximum(d2, 0.0, out=d2)
+    dist = np.sqrt(d2)
+    for guest_index in range(guest_count):
+        columns = owners == guest_index
+        if columns.any():
+            out[:, guest_index] = dist[:, columns].min(axis=1)
+    return out
+
+
 def _desired_matches(db: Session, event: Event, photos: list[Photo]) -> dict[tuple[int, int], tuple[float, str]]:
     """Work out what the matches for these photos *should* be, from scratch.
 
-    Deliberately computed across all guests at once rather than one guest at a
+    Deliberately resolved across all guests at once rather than one guest at a
     time, because "one face, one guest" needs the runner-up: a face only becomes a
     strong match if its best guest is clearly better than the second best. Two
     siblings who are near-equidistant from one face therefore get a `maybe` each
@@ -118,37 +157,71 @@ def _desired_matches(db: Session, event: Event, photos: list[Photo]) -> dict[tup
     desired: dict[tuple[int, int], tuple[float, str]] = {}
     if not vectors:
         return desired
+
+    guest_ids = list(vectors)
+    positives, positive_owners = _stack_owned([vectors[g]["positive"] for g in guest_ids])
+    negatives, negative_owners = _stack_owned([vectors[g]["negative"] for g in guest_ids])
+
+    # Flatten every matchable face in the event into one list, so the distance
+    # work is a handful of large matrix operations rather than one per face per
+    # guest. Measured 5 Dec: 4,000 photos x 150 guests went from 14.7s to well
+    # under a second, which is what makes an event this size usable at all --
+    # this runs on every guest signup and every "Me"/"Not me" tap.
+    flat_faces: list[np.ndarray] = []
+    owners_photo: list[int] = []
     for photo in photos:
-        faces = [f for f in photo.faces if _matchable(f)]
-        if not faces:
-            continue
-        # best_per_guest: this guest's single best face in this photo (rule 5 -- a
-        # guest matches at most one face per photo, however many they resemble).
-        best_per_guest: dict[int, tuple[float, str]] = {}
-        for face in faces:
-            face_vec = from_bytes(face.embedding)
-            ranked = []
-            for guest_id, vecs in vectors.items():
-                dist = _face_to_guest_distance(face_vec, vecs)
-                if dist is not None:
-                    ranked.append((dist, guest_id))
-            if not ranked:
-                continue
-            ranked.sort()
-            nearest_dist, nearest_guest = ranked[0]
-            runner_up = ranked[1][0] if len(ranked) > 1 else None
-            clear = runner_up is None or (runner_up - nearest_dist) >= settings.match_margin
-            if nearest_dist <= event.match_threshold and clear:
-                band = "strong"
-            elif nearest_dist <= event.maybe_threshold:
-                band = "maybe"
-            else:
-                continue
-            previous = best_per_guest.get(nearest_guest)
-            if previous is None or nearest_dist < previous[0]:
-                best_per_guest[nearest_guest] = (nearest_dist, band)
-        for guest_id, (dist, band) in best_per_guest.items():
-            desired[(guest_id, photo.id)] = (dist, band)
+        for face in photo.faces:
+            if _matchable(face):
+                flat_faces.append(from_bytes(face.embedding))
+                owners_photo.append(photo.id)
+    if not flat_faces:
+        return desired
+
+    # photo -> {guest_id: (distance, band)}, enforcing "one face per guest per
+    # photo" by keeping only that guest's nearest face in each photo.
+    best: dict[int, dict[int, tuple[float, str]]] = defaultdict(dict)
+    margin = settings.match_margin
+    for start in range(0, len(flat_faces), FACE_CHUNK):
+        block = np.stack(flat_faces[start:start + FACE_CHUNK]).astype(np.float64)
+        photo_ids = owners_photo[start:start + FACE_CHUNK]
+        own = _min_distance_per_guest(block, positives, positive_owners, len(guest_ids))
+        if len(negatives):
+            against = _min_distance_per_guest(block, negatives, negative_owners, len(guest_ids))
+            # Rejected: nearer to something this guest said "Not me" to than to
+            # the guest themselves. inf takes it out of the ranking entirely.
+            own = np.where(against <= own, np.inf, own)
+
+        order = np.argsort(own, axis=1)
+        nearest_index = order[:, 0]
+        nearest = own[np.arange(len(block)), nearest_index]
+        if own.shape[1] > 1:
+            runner_up = own[np.arange(len(block)), order[:, 1]]
+        else:
+            runner_up = np.full(len(block), np.inf)
+
+        # The gap to the runner-up, left at inf wherever there isn't a finite one
+        # (only one guest, or every other guest rejected this face). Computed with
+        # `where=` rather than letting inf - inf produce a nan and a warning; the
+        # outcome was already right, the nan was just noise.
+        gap = np.full(len(block), np.inf)
+        np.subtract(runner_up, nearest, out=gap,
+                    where=np.isfinite(runner_up) & np.isfinite(nearest))
+        clear = gap >= margin
+        strong = (nearest <= event.match_threshold) & clear
+        maybe = ~strong & (nearest <= event.maybe_threshold)
+
+        for row in np.flatnonzero(strong | maybe):
+            distance = float(nearest[row])
+            guest_id = guest_ids[int(nearest_index[row])]
+            band = "strong" if strong[row] else "maybe"
+            photo_id = photo_ids[row]
+            previous = best[photo_id].get(guest_id)
+            if previous is None or distance < previous[0]:
+                best[photo_id][guest_id] = (distance, band)
+
+    for photo_id, per_guest in best.items():
+        for guest_id, value in per_guest.items():
+            desired[(guest_id, photo_id)] = value
     return desired
 
 

@@ -252,3 +252,29 @@ def test_purge_removes_guest_vectors(db):
     matching.purge_expired(db)
 
     assert db.scalars(select(GuestVector).where(GuestVector.guest_id == guest_id)).all() == []
+
+
+def test_rules_hold_with_many_faces_and_guests(db):
+    """Guards the vectorised matcher (5 Dec): the rules are now worked out with
+    matrix operations over every face and guest at once, which is ~20x faster but
+    much easier to get subtly wrong than the old per-face loop. A single face in a
+    crowd scene must still go to exactly one guest, and only when it is clearly
+    theirs."""
+    make_organiser(db)
+    event = make_event(db, match_threshold=0.55, maybe_threshold=0.60)
+    # 12 guests spread far apart, so each is unambiguous...
+    guests = [add_guest(db, event, v(i * 2.0)) for i in range(12)]
+    # ...and one photo with a face right on top of each of them, plus two faces
+    # sitting exactly between guests 0 and 1, which nobody should win outright.
+    photo = add_photo(db, event, [v(i * 2.0) for i in range(12)] + [v(1.0), v(1.0)])
+    db.commit()
+
+    matching.rematch_event(db, event.id)
+    db.commit()
+
+    for i, guest in enumerate(guests):
+        assert shown(db, guest) == [photo.id], f"guest {i} should get the photo exactly once"
+        rows = db.scalars(select(Match).where(Match.guest_id == guest.id,
+                                              Match.photo_id == photo.id)).all()
+        assert len(rows) == 1, "one row per guest per photo, however many faces match"
+        assert rows[0].distance == pytest.approx(0.0, abs=1e-6)
