@@ -168,7 +168,13 @@
     if (firstLoadResolved) return;
     firstLoadResolved = true;
     skeleton.hidden = true;
-    root.hidden = false;
+    // Not while "Is this you?" is up: the feed is fetched underneath it so the
+    // grid is ready the moment the guest finishes, but revealing it here would
+    // show photos behind the question -- including ones the answers may remove.
+    // finishCandidates() unhides it instead.
+    if (document.getElementById("candidatesStep")?.hidden !== false) {
+      root.hidden = false;
+    }
   }
 
   // ---------- rendering ----------
@@ -537,6 +543,166 @@
     } catch (err) { /* clipboard blocked */ }
   });
 
+  // ---------- "Is this you?" (phase 1 part 4) ----------
+  // Up to 3 face crops out of the event's photos, each answered Me or Not me.
+  // "Me" adds a reference vector taken in this venue's light and clothes, which
+  // is worth far more than the one selfie at the door; "Not me" permanently rules
+  // out a lookalike. Both re-run matching, so the grid behind this is already
+  // corrected by the time the guest reaches it.
+  const candidatesStep = document.getElementById("candidatesStep");
+  const candidatesList = document.getElementById("candidatesList");
+  const candidatesRetake = document.getElementById("candidatesRetake");
+  const HELP_SHOWN_KEY = "snapmatch-help-find-" + token;
+  let eventPublicId = null;
+
+  function cardHtml(item) {
+    return `
+      <div class="card" data-face="${item.face_id}" style="display:flex;align-items:center;gap:var(--s3)">
+        <img src="${item.crop}" alt="" width="80" height="80"
+             style="width:80px;height:80px;object-fit:cover;border-radius:var(--r-sm);flex:none">
+        <div style="display:flex;gap:var(--s2);flex:1">
+          <button type="button" class="btn" style="flex:1" data-answer="me">${t("g9_me")}</button>
+          <button type="button" class="btn btn-secondary" style="flex:1" data-answer="not_me">${t("g9_not_me")}</button>
+        </div>
+      </div>`;
+  }
+
+  async function answerCandidate(faceId, answer, wasNearestStrong) {
+    try {
+      await api(`/api/me/candidates/${faceId}`, {
+        method: "POST",
+        body: new URLSearchParams({ answer }),
+      });
+    } catch (e) {
+      window.showToast && window.showToast(t("g2_error_network"), "error");
+      return;
+    }
+    candidatesList.querySelector(`[data-face="${faceId}"]`)?.remove();
+    // Saying "Not me" to the match we were *most* confident about is the clearest
+    // signal that the selfie itself did not work -- offer a retake rather than
+    // letting the guest keep correcting a bad reference one photo at a time.
+    if (answer === "not_me" && wasNearestStrong && candidatesRetake) {
+      candidatesRetake.hidden = false;
+      candidatesRetake.className = "banner banner-warning";
+      candidatesRetake.innerHTML = `<span>${t("g9_retake_prompt")}</span>`;
+      const retake = document.createElement("button");
+      retake.type = "button";
+      retake.className = "btn btn-secondary btn-full";
+      retake.style.marginTop = "var(--s2)";
+      retake.textContent = t("g9_retake");
+      retake.addEventListener("click", () => {
+        if (eventPublicId) location.href = "/e/" + eventPublicId;
+      });
+      candidatesRetake.appendChild(retake);
+    }
+    if (!candidatesList.children.length) finishCandidates();
+  }
+
+  function finishCandidates() {
+    candidatesStep.hidden = true;
+    root.hidden = false;
+    // The answers changed matching, so the grid behind this is stale.
+    fetchFeed();
+  }
+
+  document.getElementById("candidatesSkipBtn")?.addEventListener("click", finishCandidates);
+
+  candidatesList?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-answer]");
+    if (!btn) return;
+    const card = btn.closest("[data-face]");
+    if (!card) return;
+    btn.closest("[data-face]").querySelectorAll("button").forEach((b) => (b.disabled = true));
+    answerCandidate(card.dataset.face, btn.dataset.answer, card.dataset.nearestStrong === "1");
+  });
+
+  async function loadCandidates(opts) {
+    opts = opts || {};
+    let items = [];
+    try {
+      const res = await api("/api/me/candidates");
+      if (!res.ok) return false;
+      const body = await res.json();
+      items = body.items || [];
+      eventPublicId = body.event_public_id || null;
+    } catch (e) {
+      return false;
+    }
+    if (!items.length) return false;
+    candidatesList.innerHTML = items.map(cardHtml).join("");
+    // The first item is the nearest strong match (see _candidate_matches).
+    const first = candidatesList.firstElementChild;
+    if (first && items[0] && items[0].band === "strong") first.dataset.nearestStrong = "1";
+    if (opts.inline) {
+      // Later in the event: a card in the gallery rather than a full takeover.
+      showHelpFindBanner(items.length);
+      return true;
+    }
+    skeleton.hidden = true;
+    root.hidden = true;
+    candidatesStep.hidden = false;
+    applyI18n();
+    return true;
+  }
+
+  function showHelpFindBanner(count) {
+    const banner = document.getElementById("helpFindBanner");
+    if (!banner) return;
+    let lastShown = 0;
+    try { lastShown = Number(localStorage.getItem(HELP_SHOWN_KEY) || 0); } catch (e) { /* private mode */ }
+    if (Date.now() - lastShown < 24 * 3600 * 1000) return;  // at most once a day
+    banner.hidden = false;
+    banner.className = "banner";
+    banner.textContent = "";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-secondary btn-full";
+    btn.textContent = t("g9_help_card", { count });
+    btn.addEventListener("click", () => {
+      banner.hidden = true;
+      try { localStorage.setItem(HELP_SHOWN_KEY, String(Date.now())); } catch (e) { /* private mode */ }
+      skeleton.hidden = true;
+      root.hidden = true;
+      candidatesStep.hidden = false;
+      applyI18n();
+    });
+    banner.appendChild(btn);
+  }
+
+  // ---------- save-your-link nudge (phase 1 part 3) ----------
+  // The entry flow used to stop and make the guest save their link. It no longer
+  // does, so this says it once, here, where they can see what they would be
+  // saving -- and then never again.
+  const SAVE_BANNER_KEY = "snapmatch-save-banner-" + token;
+  function maybeShowSaveBanner() {
+    const banner = document.getElementById("saveLinkBanner");
+    if (!banner) return;
+    try {
+      if (localStorage.getItem(SAVE_BANNER_KEY)) return;
+    } catch (e) {
+      return;  // private mode: no way to remember a dismissal, so do not nag
+    }
+    banner.hidden = false;
+    banner.className = "banner";
+    const text = document.createElement("span");
+    text.textContent = t("g5_save_banner");
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "btn btn-ghost";
+    dismiss.style.marginLeft = "var(--s2)";
+    dismiss.textContent = t("g5_save_banner_dismiss");
+    dismiss.addEventListener("click", () => {
+      banner.hidden = true;
+      try { localStorage.setItem(SAVE_BANNER_KEY, "1"); } catch (e) { /* private mode */ }
+    });
+    banner.append(text, dismiss);
+  }
+
   // ---------- go ----------
-  fetchFeed().then(schedulePoll);
+  // Candidates first: if there is something uncertain to ask, asking before the
+  // guest sees the grid means they never see a photo that is not theirs.
+  loadCandidates().then((shown) => {
+    if (!shown) maybeShowSaveBanner();
+    return fetchFeed();
+  }).then(schedulePoll);
 })();

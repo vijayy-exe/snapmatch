@@ -1,5 +1,9 @@
-// Guest entry flow: G1 (welcome/consent) -> G2 (selfie) -> G3 (finding you) -> G4
-// (save your link), all on one page (docs/13, docs/14). No framework, vanilla JS.
+// Guest entry flow: G1 (welcome/consent) -> G2 (selfie) -> G3 (finding you), all
+// on one page (docs/13, docs/14). No framework, vanilla JS.
+//
+// Phase 1 part 3 removed the old G4 "save your link" step that used to sit at the
+// end: G3 now redirects straight into the gallery, and saving the link is offered
+// there instead, once the guest can see what it is they would be saving.
 (function () {
   "use strict";
 
@@ -93,6 +97,7 @@
   startBtn?.addEventListener("click", () => {
     welcomeStep.hidden = true;
     stepSelfie.hidden = false;
+    startCamera();
   });
 
   // ---------- G2: selfie capture, preview, retake, resize ----------
@@ -136,6 +141,100 @@
     hideError();
   });
 
+  // ---------- G2: live camera, 3 frames (phase 1 part 2) ----------
+  // Several frames a third of a second apart, averaged server side, make the
+  // stored vector far less dependent on one unlucky moment -- a blink, a turn, a
+  // motion blur. getUserMedia needs a secure context, which LAN mode (plain HTTP)
+  // is not, so the file input stays the fallback there and wherever the guest
+  // declines the camera.
+  const FRAME_COUNT = 3;
+  const FRAME_GAP_MS = 333;
+  const video = document.getElementById("selfieVideo");
+  const cameraActions = document.getElementById("cameraActions");
+  const captureBtn = document.getElementById("captureBtn");
+  const selfiePick = document.getElementById("selfiePick");
+  let stream = null;
+  let capturedFrames = null;
+
+  function cameraAvailable() {
+    return window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+  }
+
+  async function startCamera() {
+    if (!cameraAvailable() || !video) return;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 1280 } },
+        audio: false,
+      });
+    } catch (e) {
+      return; // refused or no camera -- the file input fallback is already in place
+    }
+    video.srcObject = stream;
+    try {
+      await video.play();
+    } catch (e) {
+      /* some browsers need the muted+playsinline attrs, which the markup sets */
+    }
+    video.hidden = false;
+    if (placeholder) placeholder.hidden = true;
+    if (cameraActions) cameraActions.hidden = false;
+    // With a live camera the frame is no longer a file picker; stop the label from
+    // opening one when the guest taps the preview.
+    selfiePick?.addEventListener("click", preventPickerWhileLive, true);
+  }
+
+  function preventPickerWhileLive(e) {
+    if (stream) e.preventDefault();
+  }
+
+  function stopCamera() {
+    if (stream) {
+      stream.getTracks().forEach((track) => track.stop());
+      stream = null;
+    }
+    if (video) {
+      video.srcObject = null;
+      video.hidden = true;
+    }
+  }
+
+  function grabFrame(quality) {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return Promise.resolve(null);
+    const scale = Math.min(1, 1280 / Math.max(w, h));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    // Drawn unmirrored on purpose: only the on-screen preview is flipped.
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+  }
+
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  captureBtn?.addEventListener("click", async () => {
+    if (!stream) return;
+    hideError();
+    captureBtn.disabled = true;
+    selfiePick?.classList.add("capturing");
+    const frames = [];
+    for (let i = 0; i < FRAME_COUNT; i++) {
+      const blob = await grabFrame(0.85);
+      if (blob) frames.push(blob);
+      if (i < FRAME_COUNT - 1) await wait(FRAME_GAP_MS);
+    }
+    selfiePick?.classList.remove("capturing");
+    captureBtn.disabled = false;
+    if (!frames.length) {
+      showError(t("g2_error_generic"));
+      return;
+    }
+    capturedFrames = frames;
+    stopCamera();
+    submitSelfie();
+  });
+
   function resizeToJpeg(file, maxSide, quality) {
     return new Promise((resolve) => {
       createImageBitmap(file)
@@ -153,7 +252,7 @@
   }
 
   async function submitSelfie() {
-    if (!currentFile) return;
+    if (!currentFile && !capturedFrames) return;
     hideError();
     stepSelfie.hidden = true;
     stepFinding.hidden = false;
@@ -166,9 +265,13 @@
     }, 10000);
 
     try {
-      const resized = await resizeToJpeg(currentFile, 1280, 0.85);
       const fd = new FormData();
-      fd.append("selfie", resized, "selfie.jpg");
+      // Every frame goes under the same field name; the API takes one or several.
+      if (capturedFrames) {
+        capturedFrames.forEach((blob, i) => fd.append("selfie", blob, `selfie-${i}.jpg`));
+      } else {
+        fd.append("selfie", await resizeToJpeg(currentFile, 1280, 0.85), "selfie.jpg");
+      }
       fd.append("consent", "on");
       fd.append("adult", "on");
       const res = await fetch(`/api/e/${EVENT.publicId}/selfie`, { method: "POST", body: fd });
@@ -176,8 +279,10 @@
       clearTimeout(stillLookingTimer);
 
       if (!res.ok) {
+        capturedFrames = null;
         stepFinding.hidden = true;
         stepSelfie.hidden = false;
+        startCamera();  // the live preview was stopped to take the frames
         const key = {
           no_face: "g2_error_no_face",
           many_faces: "g2_error_many_faces",
@@ -190,81 +295,24 @@
       }
 
       saveGuest(body.token, body.gallery_url);
-      openSaveLinkSheet(body);
+      // Phase 1 part 3: straight to the photos, no "here is your link" step and no
+      // tap in between -- the gallery itself offers saving the link afterwards.
+      // next_url (not gallery_url) is the one to follow: it goes through the relay
+      // when there is one, and is otherwise relative, so it cannot send the guest
+      // to a stale absolute host. replace(), not assign(), so Back cannot resubmit.
+      location.replace(body.next_url || body.gallery_url);
     } catch (e) {
       clearTimeout(stillLookingTimer);
+      capturedFrames = null;
       stepFinding.hidden = true;
       stepSelfie.hidden = false;
+      startCamera();
       showError(t("g2_error_network"));
     }
   }
   usePhotoBtn?.addEventListener("click", submitSelfie);
 
-  // ---------- G4: save your link ----------
-  function openSaveLinkSheet(result) {
-    const sheet = document.getElementById("saveLinkSheet");
-    if (!sheet) {
-      location.href = result.gallery_url;
-      return;
-    }
-    const count = result.matches_count || 0;
-    const foundLine = count === 0 ? t("g4_found_none")
-      : count === 1 ? t("g4_found_photos", { count }) : t("g4_found_photos_plural", { count });
-
-    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    sheet.innerHTML = `
-      <h2 class="h2">${t("g4_title")}</h2>
-      <p class="text-small">${t("g4_body")}</p>
-      <p class="text-small">${foundLine}</p>
-      <div style="display:flex;flex-direction:column;gap:var(--s2);margin:var(--s4) 0">
-        <a class="btn" href="https://wa.me/?text=${encodeURIComponent(result.gallery_url)}" target="_blank" rel="noopener">${t("g4_whatsapp")}</a>
-        <button type="button" class="btn btn-secondary" id="g4CopyBtn">${t("g4_copy")}</button>
-        <button type="button" class="btn btn-ghost" id="g4HomeScreenBtn">${t("g4_home_screen")}</button>
-        ${EVENT.deliveryEmail ? `
-        <form id="g4EmailForm" style="display:flex;gap:var(--s2)">
-          <input type="email" name="email" placeholder="you@example.com" style="flex:1;min-height:44px;border:1px solid var(--border);border-radius:var(--r-sm);padding:0 var(--s3)" required>
-          <button type="submit" class="btn btn-secondary">${t("g4_email_button") || "Email me"}</button>
-        </form>` : ""}
-      </div>
-      <div id="g4HomeScreenSteps" class="home-screen-steps">
-        <p class="text-small"><b>${isIOS ? t("g4_home_screen_ios_title") : t("g4_home_screen_android_title")}</b><br>
-        ${isIOS ? t("g4_home_screen_ios_steps") : t("g4_home_screen_android_steps")}</p>
-      </div>
-      <button type="button" class="btn btn-ghost btn-full" data-sheet-close="saveLinkSheet">${t("g4_done")}</button>
-    `;
-    sheet.removeAttribute("hidden");
-    document.getElementById("saveLinkSheetBackdrop")?.removeAttribute("hidden");
-
-    document.getElementById("g4CopyBtn")?.addEventListener("click", async (e) => {
-      try {
-        await navigator.clipboard.writeText(result.gallery_url);
-        e.target.textContent = t("g4_copied");
-      } catch (err) {
-        /* clipboard blocked -- the link is still shown via WhatsApp/share options */
-      }
-    });
-    document.getElementById("g4HomeScreenBtn")?.addEventListener("click", () => {
-      document.getElementById("g4HomeScreenSteps").classList.add("active");
-    });
-    document.getElementById("g4EmailForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const email = new FormData(e.target).get("email");
-      try {
-        await fetch("/api/g/email", {
-          method: "POST",
-          headers: { "X-Guest-Token": result.token },
-          body: new URLSearchParams({ email }),
-        });
-        window.showToast && window.showToast(t("g4_email_sent") || "Saved.", "success");
-      } catch (err) {
-        window.showToast && window.showToast(t("g2_error_network"), "error");
-      }
-    });
-
-    // Closing the sheet (Done) is the natural end of the entry flow -- go to the gallery.
-    const closeBtn = sheet.querySelector('[data-sheet-close="saveLinkSheet"]');
-    closeBtn?.addEventListener("click", () => {
-      location.href = result.gallery_url;
-    });
-  }
+  // G4's old "here is your link" sheet lived here. Phase 1 part 3 removed it:
+  // the guest now lands straight in their photos, and the gallery's own header
+  // offers saving the link once they can see what they are saving.
 })();

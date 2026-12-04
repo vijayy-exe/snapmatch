@@ -1,5 +1,57 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Phase 1 upgrade parts 2-4 (frames, straight to photos, "Is this you?") -- done, 4 Dec 2026
+
+**Part 2, several frames per selfie.** `POST /api/e/<id>/selfie` now takes one *or
+several* files under the same `selfie` field. The camera path sends 3 taken a third
+of a second apart; frames that fail the existing checks are dropped, one good frame
+is enough, and the stored vector is the mean of the ones that passed -- so a blink
+or a motion blur costs the guest nothing instead of costing them a retake. When
+*every* frame fails, the reported reason is the most actionable one across them
+(`many_faces` > `no_face` > `too_small` > `blurry`), not whichever came last. No
+frame touches disk. Client side: `getUserMedia` with a live mirrored preview, which
+needs a secure context -- so LAN mode (plain HTTP) and a declined camera both fall
+back to the existing single-photo file input, unchanged.
+
+**Part 3, straight to the photos.** A successful selfie now goes directly to the
+gallery; the old G4 "here is your link" sheet is gone from the entry flow, and the
+unused `guest_sent.html` with it. Saving the link moved to the gallery, which
+already had a header button for it, plus a one-time dismissible banner.
+
+This surfaced a real flaw worth recording: the response's `gallery_url` is
+absolute, built from `SNAP_BASE_URL` (default `http://localhost:8000`). As a link
+to *share*, a stale base was cosmetic. As the redirect every guest now follows, it
+would send them to a host their phone cannot resolve -- which is exactly how the
+Playwright test failed, with `ERR_NAME_NOT_RESOLVED`. There is now a separate
+`links.gallery_redirect()` / `next_url`: through the relay when there is one, and
+otherwise a **relative** `/g#g=<token>`, which is correct however the guest reached
+us (tunnel hostname, LAN IP, localhost). `gallery_url` stays absolute for sharing.
+
+**Part 4, "Is this you?".** `GET /api/me/candidates` returns up to 3 faces -- the
+nearest strong match first, then the nearest `maybe` ones, falling back to the
+*least* confident strong matches. `GET /img/face/<id>` cuts a ~160px crop from the
+web-size image on the fly and never stores it. Two independent checks guard it:
+the HMAC signature (namespaced separately from photo signatures, so a crop
+signature cannot be replayed as a photo one) **and** that the face is genuinely
+within that guest's `maybe_threshold` -- otherwise a guest could sign their way
+through every face at the event. `POST /api/me/candidates/<id>` takes `me` or
+`not_me`, records a `confirmed` or `negative` vector, and re-matches.
+
+The screen appears before the grid on arrival, and later as a once-a-day "Help us
+find you (N)" card. Saying "Not me" to the match we were *most* confident about
+offers a selfie retake, since that is the clearest sign the selfie itself did not
+work.
+
+**Bug found by the browser test**: `fetchFeed()` -> `firstLoadDone()` un-hid the
+grid *behind* the "Is this you?" question, so the guest briefly saw photos the
+answers might then remove. `firstLoadDone()` now leaves the grid hidden while that
+step is up. Only a real browser could catch this -- the HTTP tests exercise the
+same endpoints and pass either way.
+
+**Tamil**: the new strings are in both `en.json` and `ta.json`, with English
+values in `ta.json` -- which matches the rest of that file, still awaiting the real
+translation (Phase 2 T17). `t()` falls back to English per key, so nothing breaks.
+
 ## Phase 1 upgrade part 1 (matching accuracy) -- done, 4 Dec 2026
 From `../CHANGES_PHASE1_UPGRADE.md`. Matching no longer asks "is this face within
 the threshold of this guest" one guest at a time; it now resolves a whole photo

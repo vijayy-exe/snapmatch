@@ -149,3 +149,64 @@ def test_photo_added_while_open_appears_without_reload(db, live_guest_server, pa
     db.commit()
 
     page.wait_for_function("document.querySelectorAll('#photoGrid .tile').length === 1", timeout=20000)
+
+
+def _seed_guest_with_a_maybe(db):
+    """A guest with one `maybe` face and nothing shown: exactly the state the
+    "Is this you?" step exists for."""
+    import numpy as np
+
+    from app import matching
+    from app.db import GuestVector
+    from app.faces import to_bytes
+
+    def vec(x: float) -> bytes:
+        arr = np.zeros(128, dtype=np.float32)
+        arr[0] = x
+        return to_bytes(arr)
+
+    make_organiser(db)
+    event = make_event(db, match_threshold=0.55, maybe_threshold=0.60)
+    guest = Guest(event_id=event.id, embedding=vec(0.0), consent_text_version="test")
+    db.add(guest)
+    db.flush()
+    db.add(GuestVector(guest_id=guest.id, kind="selfie", vector=vec(0.0)))
+
+    from app.db import Face
+    data = (FIXTURES / "obama2.jpg").read_bytes()
+    key, w, h, _ = storage.save_photo(event.id, data)
+    photo = Photo(event_id=event.id, original_name="s.jpg", storage_key=key, width=w, height=h,
+                  status="done", face_count=1, seq=seq.next_photo_seq(db, event.id))
+    db.add(photo)
+    db.flush()
+    db.add(Face(photo_id=photo.id, event_id=event.id, embedding=vec(0.58), box="100,100,300,300",
+                height_px=200, det_score=1.0, sharpness=500.0))
+    db.commit()
+    matching.rematch_event(db, event.id)
+    db.commit()
+    return event, guest
+
+
+def test_is_this_you_step_shows_a_crop_and_answering_moves_on(db, live_guest_server, page):
+    """Phase 1 part 4, in a real browser: an uncertain face is asked about before
+    the grid, the crop image actually loads, and answering reveals the gallery."""
+    event, guest = _seed_guest_with_a_maybe(db)
+    page.goto(f"{live_guest_server}/g#g={guest.token}", wait_until="networkidle")
+
+    page.wait_for_selector("#candidatesStep:not([hidden])", timeout=10000)
+    assert "Is this you?" in page.inner_text("#candidatesStep")
+    assert page.locator("#galleryRoot").is_hidden(), "the grid must not be visible behind the question"
+
+    card = page.locator("#candidatesList [data-face]").first
+    assert card.count() == 1
+    # The crop is generated on the fly from the web-size image -- assert it really
+    # decoded, not just that an <img> exists.
+    crop = card.locator("img").first
+    page.wait_for_function(
+        "el => el.complete && el.naturalWidth > 0",
+        arg=crop.element_handle(), timeout=10000)
+
+    card.locator('[data-answer="me"]').click()
+    page.wait_for_selector("#galleryRoot:not([hidden])", timeout=10000)
+    # Saying "Me" confirms the match, so the photo is now shown.
+    page.wait_for_function("document.querySelectorAll('#photoGrid .tile').length === 1", timeout=10000)

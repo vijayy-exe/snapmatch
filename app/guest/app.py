@@ -9,17 +9,20 @@ import threading
 import zipfile
 from contextlib import asynccontextmanager
 
+import numpy as np
+from PIL import Image
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import links, mailer, matching, pool, signing
+from .. import links, mailer, matching, pool, seq, signing
 from .. import storage as storage_mod
 from ..color import accent_tokens
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, GuestVector, Match, Organiser, Photo, get_db, init_db, new_token, utcnow
+from ..faces import from_bytes, to_bytes
 from ..i18n_loader import DEFAULT_LANGUAGE, all_strings
 from ..matching import match_guest
 from ..web import rate_limit, render
@@ -84,15 +87,57 @@ def guest_form(public_id: str, request: Request, db: Session = Depends(get_db)):
                  organiser_name=organiser.name if organiser else "")
 
 
+MAX_SELFIE_FRAMES = 5  # the client sends 3; this is just a bound on what is accepted
+
+# Why these reasons, in this order: when every frame fails we have to pick one
+# message, and the useful one is the most *actionable*. "More than one face" and
+# "no face" tell the guest to change something real; "blurry" is the vaguest, so
+# it only wins if nothing else did.
+_FAIL_PRIORITY = ("many_faces", "no_face", "too_small", "blurry", "unreadable")
+
+_FAIL_MESSAGES = {
+    "no_face": "We could not see a face. Try again in better light, facing the camera.",
+    "many_faces": "We found more than one face. Take a selfie with just you.",
+    "too_small": "Move a little closer to the camera.",
+    "blurry": "Move a little closer to the camera.",
+    "unreadable": "We could not read that photo. Please take a new selfie.",
+}
+
+
+def _check_frame(result) -> str | None:
+    """The reason this frame is unusable, or None if it is fine.
+
+    docs/14 "Matching rules": exactly one face, big enough, sharp enough -- reject
+    rather than guess (the v1 draft took the largest face when there were several).
+    """
+    if result.faces_found == 0:
+        return "no_face"
+    if result.faces_found > 1:
+        return "many_faces"
+    if result.height_px < settings.selfie_min_face_px:
+        return "too_small"
+    if result.blur_score < settings.selfie_min_sharpness:
+        return "blurry"
+    return None
+
+
 @app.post("/api/e/{public_id}/selfie")
-async def api_selfie(public_id: str, request: Request, selfie: UploadFile = File(...),
+async def api_selfie(public_id: str, request: Request, selfie: list[UploadFile] = File(...),
                      consent: str = Form("off"), adult: str = Form("off"), db: Session = Depends(get_db)):
     """docs/14 API table. No email here -- docs/11: email is an optional extra
     captured later (G4/G8), never required to get a gallery. A new guest row (and
     token) is created every time; there is no longer an (event, email) identity to
     match against, by design (docs/11 data model: email is nullable, the per-event
     unique-email rule is gone). The "same person as before" case is handled entirely
-    client side, via the returning-guest localStorage shortcut (G1)."""
+    client side, via the returning-guest localStorage shortcut (G1).
+
+    Takes one *or several* frames under the same `selfie` field (phase 1 part 2).
+    The camera path sends 3 taken a third of a second apart; the file-input
+    fallback sends 1. Frames that fail the checks are dropped, and the guest's
+    stored vector is the mean of the ones that passed -- one blink or one
+    motion-blurred frame then costs nothing instead of costing the guest a retake.
+    No frame is ever written to disk (CLAUDE.md privacy rule 3).
+    """
     event = open_event(public_id, db)
 
     def fail(reason: str, message: str, status: int = 400) -> JSONResponse:
@@ -108,40 +153,58 @@ async def api_selfie(public_id: str, request: Request, selfie: UploadFile = File
         return fail("event_closed", "The photographer has closed photo requests for this event.", 403)
     if consent != "on" or adult != "on":
         return fail("consent_required", "Please tick both boxes to continue.")
-    data = await selfie.read(MAX_SELFIE_BYTES + 1)
-    if len(data) > MAX_SELFIE_BYTES:
-        return fail("too_large", "That photo is too large. Please try again.")
-    try:
-        result = await pool.detect_selfie(data)  # selfie stays in memory only
-    except Exception:  # noqa: BLE001
-        return fail("unreadable", "We could not read that photo. Please take a new selfie.")
-    finally:
-        del data
+    if not selfie:
+        return fail("no_face", _FAIL_MESSAGES["no_face"])
 
-    # docs/14 "Matching rules": exactly one face, big enough, sharp enough -- reject
-    # rather than guess (the v1 draft took the largest face when there were several).
-    if result.faces_found == 0:
-        return fail("no_face", "We could not see a face. Try again in better light, facing the camera.")
-    if result.faces_found > 1:
-        return fail("many_faces", "We found more than one face. Take a selfie with just you.")
-    if result.height_px < settings.selfie_min_face_px:
-        return fail("too_small", "Move a little closer to the camera.")
-    if result.blur_score < settings.selfie_min_sharpness:
-        return fail("blurry", "Move a little closer to the camera.")
+    good: list[np.ndarray] = []
+    reasons: list[str] = []
+    for upload in selfie[:MAX_SELFIE_FRAMES]:
+        data = await upload.read(MAX_SELFIE_BYTES + 1)
+        if len(data) > MAX_SELFIE_BYTES:
+            del data
+            return fail("too_large", "That photo is too large. Please try again.")
+        try:
+            result = await pool.detect_selfie(data)  # frame stays in memory only
+        except Exception:  # noqa: BLE001
+            reasons.append("unreadable")
+            continue
+        finally:
+            del data
+        reason = _check_frame(result)
+        if reason:
+            reasons.append(reason)
+        else:
+            good.append(from_bytes(result.embedding))
 
-    guest = Guest(event_id=event.id, embedding=result.embedding, consent_text_version=CONSENT_VERSION)
+    if not good:
+        # Report the most actionable reason among the frames, not just the last one.
+        reason = next((r for r in _FAIL_PRIORITY if r in reasons), "no_face")
+        return fail(reason, _FAIL_MESSAGES[reason])
+
+    # The mean of the usable frames. Same idea as dlib's own num_jitters averaging,
+    # one level up: several real looks at the face beat one lucky or unlucky shot.
+    embedding = to_bytes(np.mean(np.stack(good), axis=0))
+
+    guest = Guest(event_id=event.id, embedding=embedding, consent_text_version=CONSENT_VERSION)
     db.add(guest)
     db.flush()
     # guest_vectors is the source of truth matching reads (Guest.embedding is kept
     # only so a pre-phase-1 database still works) -- so the selfie has to land here
     # too, before matching runs.
-    db.add(GuestVector(guest_id=guest.id, kind="selfie", vector=result.embedding))
+    db.add(GuestVector(guest_id=guest.id, kind="selfie", vector=embedding))
     db.flush()
     found = match_guest(db, guest)
     for m in db.scalars(select(Match).where(Match.guest_id == guest.id)).all():
         m.notified = True
     db.commit()
+    # candidates_count drives the "Is this you?" step (part 4): the client only shows
+    # it when there is actually something uncertain to ask about.
     return JSONResponse({"token": guest.token, "matches_count": found,
+                        "candidates_count": candidate_count(db, guest),
+                        # next_url is where to go now (relative unless a relay is in
+                        # play); gallery_url is the absolute one worth saving or
+                        # sharing. They are not interchangeable -- see links.py.
+                        "next_url": links.gallery_redirect(guest.token, event.public_id, db),
                         "gallery_url": links.gallery_link(guest.token, event.public_id, db)})
 
 
@@ -276,6 +339,172 @@ def api_hidden(request: Request, db: Session = Depends(get_db)):
     return JSONResponse({"items": [
         {"id": m.photo.id, "thumb": signing.image_url(m.photo.id, "thumb", guest.id)} for m in hidden
     ]})
+
+
+# ---------------------------------------------------------------------------
+# "Is this you?" (phase 1 part 4)
+#
+# The guest is shown up to 3 small face crops out of the event's photos and taps
+# Me or Not me on each. Both answers are worth far more than one selfie: "Me"
+# adds a reference vector taken in this venue's light, at this angle, in what
+# they are actually wearing, and "Not me" permanently rules out a lookalike.
+#
+# Privacy note carried from the spec: this does mean a guest can briefly see a
+# face crop that turns out to be someone else. Only ever a crop -- never the
+# whole photo -- and only of faces already close enough to be plausible.
+# ---------------------------------------------------------------------------
+CANDIDATE_LIMIT = 3
+FACE_CROP_PX = 160
+FACE_CROP_PADDING = 0.35  # of the box's own size, so the crop is a face not a nose
+
+
+def _candidate_matches(db: Session, guest: Guest, limit: int = CANDIDATE_LIMIT) -> list[tuple[Match, Face]]:
+    """Up to `limit` (match, face) pairs worth asking the guest about.
+
+    The nearest strong match comes first and acts as a check on the selfie itself:
+    if the guest says "Not me" to the photo we were *most* sure about, their selfie
+    probably did not work, and the screen offers a retake rather than carrying on.
+    After that, the nearest `maybe` faces -- the genuinely uncertain ones, which is
+    where a human answer buys the most. If there are not enough maybes, it falls
+    back to the *least* confident strong matches (nearest the threshold), since
+    those are the ones most likely to be wrong.
+
+    Already-answered matches are skipped: confirmed ones are settled, and hidden
+    ones were dismissed.
+    """
+    rows = db.scalars(
+        select(Match).join(Photo).where(
+            Match.guest_id == guest.id, Match.hidden.is_(False),
+            Match.confirmed.is_(False), Photo.hidden.is_(False))
+    ).all()
+    strong = sorted([m for m in rows if m.band == "strong"], key=lambda m: m.distance)
+    maybes = sorted([m for m in rows if m.band == "maybe"], key=lambda m: m.distance)
+
+    chosen: list[Match] = []
+    if strong:
+        chosen.append(strong[0])
+    chosen.extend(maybes[:2])
+    if len(chosen) < limit:
+        picked = {m.id for m in chosen}
+        # Nearest the threshold = largest distance = least confident.
+        fill = sorted((m for m in strong if m.id not in picked), key=lambda m: -m.distance)
+        chosen.extend(fill[:limit - len(chosen)])
+
+    out: list[tuple[Match, Face]] = []
+    for match in chosen[:limit]:
+        face = matching.nearest_face(db, guest, match.photo_id)
+        if face is not None:
+            out.append((match, face))
+    return out
+
+
+def candidate_count(db: Session, guest: Guest) -> int:
+    return len(_candidate_matches(db, guest))
+
+
+@app.get("/api/me/candidates")
+def api_candidates(request: Request, db: Session = Depends(get_db)):
+    guest = guest_by_header(request, db)
+    items = [
+        {"face_id": face.id, "crop": signing.face_crop_url(face.id, guest.id),
+         "band": match.band}
+        for match, face in _candidate_matches(db, guest)
+    ]
+    # event_public_id is here so the "your selfie may not have worked, retake?"
+    # offer has somewhere to send the guest: the gallery shell itself is served
+    # with no event context at all (the token lives only in the fragment), so it
+    # has no other way to know which entry page to go back to.
+    return JSONResponse({"items": items, "event_public_id": guest.event.public_id})
+
+
+@app.get("/img/face/{face_id}")
+def img_face(face_id: int, g: int, d: int, s: str, db: Session = Depends(get_db)):
+    """One face crop, cut from the web-size image on the fly and never stored.
+
+    Two independent checks, both required: the signature has to verify (so a crop
+    URL cannot be guessed or edited to point at another face), and the face has to
+    actually be within this guest's maybe_threshold (so a *validly signed* URL for
+    one guest still cannot be used to fish through faces that were never theirs to
+    be asked about).
+    """
+    if not signing.verify_face(face_id, g, d, s):
+        raise HTTPException(403, "Invalid or expired link.")
+    guest = db.get(Guest, g)
+    face = db.get(Face, face_id)
+    if not guest or not face or face.event_id != guest.event_id:
+        raise HTTPException(404)
+    photo = db.get(Photo, face.photo_id)
+    if not photo or photo.hidden:
+        raise HTTPException(404)
+
+    vecs = matching._guest_vectors(db, guest.event_id).get(guest.id)
+    if vecs is None:
+        raise HTTPException(404)
+    dist = matching._face_to_guest_distance(from_bytes(face.embedding), vecs)
+    if dist is None or dist > guest.event.maybe_threshold:
+        raise HTTPException(404)
+
+    path = storage_mod.photo_path(photo.event_id, photo.storage_key, "web")
+    if not path.exists():
+        raise HTTPException(404)
+    try:
+        left, top, right, bottom = (int(v) for v in face.box.split(","))
+    except ValueError:
+        raise HTTPException(404)
+
+    with Image.open(path) as image:
+        image = image.convert("RGB")
+        # face.box is in *original* pixels; the web variant is capped at 1600 long
+        # side, so the box has to be brought into that image's own scale first.
+        scale = (image.width / photo.width) if photo.width else 1.0
+        left, top, right, bottom = (v * scale for v in (left, top, right, bottom))
+        pad = max(right - left, bottom - top) * FACE_CROP_PADDING
+        box = (max(0, int(left - pad)), max(0, int(top - pad)),
+               min(image.width, int(right + pad)), min(image.height, int(bottom + pad)))
+        if box[2] <= box[0] or box[3] <= box[1]:
+            raise HTTPException(404)
+        crop = image.crop(box)
+        crop.thumbnail((FACE_CROP_PX, FACE_CROP_PX))
+        buf = io.BytesIO()
+        crop.save(buf, format="JPEG", quality=85)
+    return Response(buf.getvalue(), media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=86400",
+                             "Referrer-Policy": "no-referrer"})
+
+
+@app.post("/api/me/candidates/{face_id}")
+def api_answer_candidate(face_id: int, request: Request, answer: str = Form(...),
+                         db: Session = Depends(get_db)):
+    """"Me" or "Not me" on one candidate face."""
+    guest = guest_by_header(request, db)
+    if answer not in ("me", "not_me"):
+        raise HTTPException(400, "Invalid answer.")
+    face = db.get(Face, face_id)
+    if not face or face.event_id != guest.event_id:
+        raise HTTPException(404)
+    match = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == face.photo_id))
+
+    if answer == "me":
+        matching.add_guest_vector(db, guest.id, "confirmed", face.embedding, source_face_id=face.id)
+        if match is None:
+            match = Match(guest_id=guest.id, photo_id=face.photo_id, distance=0.0,
+                          seq=seq.next_match_seq(db, guest.event_id))
+            db.add(match)
+        match.confirmed = True
+        match.band = "strong"
+        match.hidden = False
+    else:
+        matching.add_guest_vector(db, guest.id, "negative", face.embedding, source_face_id=face.id)
+        if match is not None:
+            # A rejected candidate is dropped outright rather than hidden: it was
+            # never shown to the guest, so there is nothing for the "Not me list"
+            # to offer restoring, and the negative stops it coming back anyway.
+            db.delete(match)
+
+    db.flush()
+    matching.rematch_guest(db, guest.id)
+    db.commit()
+    return JSONResponse({"ok": True, "remaining": candidate_count(db, guest)})
 
 
 @app.post("/api/g/reset-link")

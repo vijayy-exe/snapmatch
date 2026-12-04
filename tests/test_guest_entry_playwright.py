@@ -127,15 +127,22 @@ def test_g2_too_small_face_shows_right_copy(db, live_guest_server, page):
     assert "closer to the camera" in text or "could not see a face" in text
 
 
-def test_g1_to_g4_happy_path(db, live_guest_server, page):
+def test_g1_to_gallery_happy_path(db, live_guest_server, page):
+    """Phase 1 part 3: a successful selfie goes straight to the photos.
+
+    This used to wait for the "Keep your gallery" sheet, which was the old G4
+    step -- there is deliberately no link page and no tap in between any more, so
+    what this asserts now is that the browser actually ends up at the gallery.
+    """
     url = _event_url(db, live_guest_server)
     page.goto(url, wait_until="networkidle")
     assert page.is_disabled("#startSelfieBtn")
     _accept_consent_and_start(page)
     _submit_image_bytes(page, (FIXTURES / "obama2.jpg").read_bytes())
-    page.wait_for_selector("#saveLinkSheet:not([hidden])", timeout=20000)
-    assert "Keep your gallery" in page.inner_text("#saveLinkSheet")
-    assert "WhatsApp" in page.inner_text("#saveLinkSheet")
+    page.wait_for_url("**/g#g=*", timeout=20000)
+    # The token travels in the fragment, never in the path or query (docs/14).
+    assert "#g=" in page.url
+    assert "?g=" not in page.url
 
 
 def test_g1_event_closed_shows_banner(db, live_guest_server, page):

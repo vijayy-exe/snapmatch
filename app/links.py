@@ -39,6 +39,26 @@ def guest_link(public_id: str, db: Session | None = None) -> str:
     return _effective_base(db) + f"/e/{public_id}"
 
 
+def gallery_redirect(token: str, public_id: str, db: Session | None = None) -> str:
+    """Where to send a guest immediately after their selfie (phase 1 part 3).
+
+    Deliberately *not* gallery_link(): that one is absolute because it has to
+    survive being pasted into WhatsApp or an email, and it is built from
+    settings.base_url, which is only right if someone set SNAP_BASE_URL to
+    whatever address the guest actually used. As a link to share, a stale base
+    was cosmetic. As the redirect every single guest now follows, it would send
+    them to a host their phone cannot resolve.
+
+    So: through the relay when there is one (the point of that hop is for the
+    *relay's* localStorage to remember the guest, since the tunnel address
+    changes), and otherwise a same-origin relative path, which is correct however
+    the guest reached us -- tunnel hostname, LAN IP or localhost.
+    """
+    if db is not None and network.get_network_mode(db) == "internet" and settings.relay_url:
+        return f"{settings.relay_url}/e/{public_id}#g={token}"
+    return f"/g#g={token}"
+
+
 def gallery_link(token: str, public_id: str | None = None, db: Session | None = None) -> str:
     # docs/14 "Why the token lives in the URL fragment": a relay in front of the
     # laptop never sees anything after '#', so it (and its logs) only ever learns

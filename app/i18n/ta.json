@@ -17,6 +17,7 @@
   "g2_use_photo": "Use this photo",
   "g2_retake": "Retake",
   "g2_tap_to_selfie": "Tap to take a selfie",
+  "g2_capture": "Take selfie",
   "g2_sending": "Sending...",
   "g2_error_no_face": "We could not see a face. Try again in better light, facing the camera.",
   "g2_error_many_faces": "We found more than one face. Take a selfie with just you.",
@@ -48,6 +49,8 @@
   "g5_tab_photographer": "From the photographer",
   "g5_tab_guests": "From guests",
   "g5_save_link": "Save link",
+  "g5_save_banner": "Save your link so you can come back.",
+  "g5_save_banner_dismiss": "Got it",
   "g5_count": "{count} photos of you",
   "g5_count_one": "1 photo of you",
   "g5_new_photos": "{count} new photos",
@@ -88,5 +91,14 @@
   "g8_delete_body": "This removes your email and face data for this event. Photos taken by the photographer are not affected. There is no way back.",
   "g8_delete_confirm": "Delete my data",
   "g8_delete_done": "Your data has been deleted.",
-  "g8_cancel": "Cancel"
+  "g8_cancel": "Cancel",
+
+  "g9_title": "Is this you?",
+  "g9_body": "Tap Me or Not me. This helps us show only your photos.",
+  "g9_me": "Me",
+  "g9_not_me": "Not me",
+  "g9_skip": "Skip",
+  "g9_retake_prompt": "Your selfie may not have worked well. Take another?",
+  "g9_retake": "Retake selfie",
+  "g9_help_card": "Help us find you ({count})"
 }

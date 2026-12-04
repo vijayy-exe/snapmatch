@@ -32,7 +32,12 @@
     overflow: hidden;
     position: relative;
   }
-  .selfie-frame img { width: 100%; height: 100%; object-fit: cover; }
+  .selfie-frame img, .selfie-frame video { width: 100%; height: 100%; object-fit: cover; }
+  /* The live preview is mirrored so it behaves like a mirror, which is what people
+     expect of a front camera. Only the preview -- the frames sent for matching are
+     taken from the unflipped video. */
+  .selfie-frame video { transform: scaleX(-1); }
+  .selfie-frame.capturing { border-style: solid; border-color: var(--accent); }
   .home-screen-steps { display: none; }
   .home-screen-steps.active { display: block; }
 </style>
@@ -87,6 +92,10 @@
 <div id="stepSelfie" hidden>
   <label class="selfie-frame" id="selfiePick">
     <input type="file" id="selfieInput" accept="image/*" capture="user">
+    <!-- Live preview, used only when getUserMedia is available (needs HTTPS, so
+         not in LAN mode). The file input above stays as the fallback for plain
+         HTTP and for a guest who refuses camera access. -->
+    <video id="selfieVideo" playsinline muted hidden></video>
     <img id="selfiePreviewImg" alt="" hidden>
     <div id="selfiePlaceholder">
       {{ ui.icon("camera", "icon-lg") }}
@@ -95,6 +104,9 @@
   </label>
   <p class="text-small text-muted" style="text-align:center" data-i18n="g2_tip"></p>
   <div id="selfieErrorBanner" hidden style="margin:var(--s3) 0"></div>
+  <div id="cameraActions" hidden>
+    <button type="button" id="captureBtn" class="btn btn-full btn-lg" data-i18n="g2_capture"></button>
+  </div>
   <div id="selfieActions" hidden style="display:flex;gap:var(--s3)">
     <button type="button" id="retakeBtn" class="btn btn-ghost" style="flex:1" data-i18n="g2_retake"></button>
     <button type="button" id="usePhotoBtn" class="btn" style="flex:2" data-i18n="g2_use_photo"></button>

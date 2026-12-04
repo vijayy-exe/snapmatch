@@ -29,6 +29,17 @@
 {% endblock %}
 
 {% block content %}
+<!-- "Is this you?" (phase 1 part 4). Shown instead of the grid on arrival when
+     there is something genuinely uncertain to ask about, then never again until
+     new uncertain faces turn up. -->
+<div id="candidatesStep" hidden>
+  <h1 class="h2" data-i18n="g9_title"></h1>
+  <p class="text-small text-muted" data-i18n="g9_body"></p>
+  <div id="candidatesList" style="display:flex;flex-direction:column;gap:var(--s3);margin:var(--s4) 0"></div>
+  <div id="candidatesRetake" hidden style="margin-bottom:var(--s3)"></div>
+  <button type="button" class="btn btn-ghost btn-full" id="candidatesSkipBtn" data-i18n="g9_skip"></button>
+</div>
+
 <div id="galleryRoot" hidden>
   <div class="gallery-header">
     <div>
@@ -43,6 +54,12 @@
 
   <div id="offlineBanner" hidden style="margin-bottom:var(--s3)"></div>
   <div id="processingBanner" hidden style="margin-bottom:var(--s3)"></div>
+  <!-- Shown once, dismissible: the entry flow no longer stops to make the guest
+       save their link (phase 1 part 3), so this is the one nudge they get. -->
+  <div id="saveLinkBanner" hidden style="margin-bottom:var(--s3)"></div>
+  <!-- "Help us find you (N)": appears when new uncertain faces show up later in
+       the event, at most once a day. -->
+  <div id="helpFindBanner" hidden style="margin-bottom:var(--s3)"></div>
 
   <div class="new-pill" id="newPill" hidden>
     <button type="button" id="newPillBtn"></button>
