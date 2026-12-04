@@ -409,4 +409,12 @@ def privacy(request: Request):
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True}
+    # Access-Control-Allow-Origin is set on this one route (never globally --
+    # a blanket CORS policy would let any page cross-origin-read the gallery
+    # API) because the relay's /e/<public_id> page fetches this from the
+    # guest's browser, on the relay's own origin, to decide whether the laptop
+    # is reachable before redirecting. Found live 3 Dec: without this the
+    # browser blocked that read, so the relay showed "the photo host is
+    # offline" to every guest no matter how healthy the tunnel was. The body
+    # is a fixed {"ok": true} and reveals nothing about the event or guests.
+    return JSONResponse({"ok": True}, headers={"Access-Control-Allow-Origin": "*"})

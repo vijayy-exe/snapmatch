@@ -65,6 +65,10 @@ class Settings:
         # tunnel's own (changing) trycloudflare.com address is used directly.
         self.relay_url = _env("SNAP_RELAY_URL", "").rstrip("/")
         self.start_tunnel = _env("SNAP_START_TUNNEL", "1") == "1"
+        # cloudflared's own metrics/readiness server, pinned so the tunnel
+        # manager can ask it (over localhost) whether the tunnel connection is
+        # actually up -- see app/tunnel.py's _healthy().
+        self.tunnel_metrics_port = int(_env("SNAP_TUNNEL_METRICS_PORT", "20241"))
 
     @property
     def photos_dir(self) -> Path:

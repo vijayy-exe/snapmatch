@@ -1,4 +1,91 @@
-# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11)
+# Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy)
+
+## T8 relay deploy -- done, and four real bugs found by deploying it, 3 Dec 2026
+The relay Worker from T8 had never actually been deployed (T8's own section
+below says "done except the relay deploy"). Deploying it against a real
+Cloudflare account and driving it from a real phone found **four separate bugs
+that each broke guest access completely** -- none of which any unit test or the
+relay's own vitest suite could have caught, because each one only exists at the
+seam between the app, Cloudflare's edge, and a real browser.
+
+**Deployed**: `snapmatch-relay` on the organiser's own free Cloudflare account,
+KV namespace `29e00dad2e6a4021b766b57f829276f4` (id now in `relay/wrangler.toml`
+-- an identifier, not a secret), reachable at
+`https://snapmatch-relay.vijay-snapmatch.workers.dev`. `SNAP_RELAY_URL` must be
+set when starting `app.run` or the dashboard falls back to the raw (changing)
+trycloudflare address. Still **not** done: turning off Logpush/observability in
+the Cloudflare dashboard (relay/README.md step 5 -- no code can do it).
+
+**Bug 1: the app invented its own relay credentials, so every registration was
+rejected.** `get_or_create_install_id`/`get_or_create_relay_secret` generated an
+`install_id` and secret locally with `secrets.token_urlsafe` and never called
+the relay's `POST /api/install`. But the relay only recognises pairs it issued
+itself (`install:<id>` in its KV) and returns `401 unknown_install` for anything
+else -- so no registration could ever have succeeded. Fixed: added
+`_install_with_relay()` and `_ensure_relay_credentials()`; the handshake runs
+once, lazily, only when a relay is configured, and the result is cached in
+`settings`. With no relay configured the old local-generation path is kept, so
+the existing "created once and persist" test still holds.
+
+**Bug 2: Cloudflare's bot protection `403`'d the app before it reached the
+Worker.** `*.workers.dev` rejects urllib's default User-Agent outright with
+`error code: 1010` ("browser's signature could not be determined"). This is why
+the failure first looked like an application-level `403 owned_by_another_install`
+and not the `401` bug 1 would have produced. Fixed: `USER_AGENT` constant sent
+on every relay request. Worth remembering generally -- `curl` passes this check
+and urllib does not, so testing the relay with `curl` hides it.
+
+**Bug 3 (the big one): the health check was killing healthy tunnels every ~35s.**
+`_healthy()` fetched `<public tunnel url>/healthz` -- a DNS lookup plus a round
+trip out to Cloudflare and back. macOS's resolver frequently cannot resolve a
+freshly-created `*.trycloudflare.com` subdomain for minutes (`dig` succeeds,
+`getaddrinfo` fails -- reproduced directly), so the check failed on a tunnel
+that was working perfectly, hit `FAILURES_BEFORE_RESTART`, and `terminate()`d
+it. The manager then requested a brand-new quick tunnel, with a new hostname,
+and repeated. Confirmed from cloudflared's own log: `Initiating graceful
+shutdown due to signal terminated` -- it was never crashing, we were killing it.
+**This single bug caused both of the other symptoms chased for two days**: the
+QR address changing every few seconds, and Cloudflare rate-limiting
+(`429 quick tunnel provisioning failed`) quick-tunnel creation twice, which took
+hours to clear. Fixed: cloudflared is now started with a pinned
+`--metrics 127.0.0.1:<SNAP_TUNNEL_METRICS_PORT>` and `_healthy()` asks its own
+`/ready` endpoint over localhost (`readyConnections > 0`) -- authoritative about
+the thing we actually care about, with no DNS and no internet round trip.
+Verified: same cloudflared PID and a green dot after 2 minutes, where before it
+never went green at all. A `STARTUP_GRACE_SECONDS = 45` window was added too,
+and kept: it is the right behaviour for a genuinely slow start even though the
+localhost check made it no longer load-bearing.
+
+**Bug 4: CORS made the relay show "offline" to every guest, always.** The
+relay's `/e/<public_id>` page `fetch`es `<target>/healthz` from the *guest's*
+browser, on the relay's origin, and calls `r.json()` on the result. `/healthz`
+sent no `Access-Control-Allow-Origin`, so the browser blocked that read
+unconditionally, the promise rejected, and the page fell through to "The photo
+host is offline right now" **no matter how healthy the tunnel was**. Fixed by
+setting `Access-Control-Allow-Origin: *` on that one route -- deliberately not
+globally, since a blanket CORS policy would let any page cross-origin-read the
+gallery API (doc 11 rule 4). The body is a fixed `{"ok": true}` and reveals
+nothing about the event or its guests.
+
+**Two smaller fixes found along the way**:
+- The relay's checking page embedded the offline page's HTML -- including a
+  literal `</script>` -- inside its own inline `<script>`. `JSON.stringify`
+  escapes JSON, not HTML, so the browser's parser ended the script element early
+  and rendered the rest of the JS source as visible text on the page. Now
+  escaped to `<\/script>`.
+- Tunnel restarts logged **nothing**: the `cloudflared process exited` branch had
+  no log call, and cloudflared's own stdout was read only to regex out the URL
+  and otherwise discarded. This is the main reason bug 3 took so long to find --
+  the terminal showed a silent restart loop with zero errors. cloudflared's
+  output is now relayed to the log, and the exit branch logs its return code.
+  Both use `log.warning`, not `log.info`, because nothing in this app configures
+  a logging handler and Python's default level is WARNING -- `log.info` would be
+  silently dropped.
+
+**Still unverified** (needs a venue/real guests, same as B8): a real guest
+completing the selfie-to-gallery flow through the relay end to end. The relay
+redirect, the tunnel, and a real phone reaching `/healthz` through the tunnel
+have each been confirmed individually.
 
 ## T10 (Family test and threshold) -- blocked on real consent data, not done, 1 Dec 2026
 T10's own task prompt is explicit: **"You: collect 15+ relatives' selfies and

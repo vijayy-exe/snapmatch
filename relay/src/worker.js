@@ -202,7 +202,7 @@ function checkingPage(title, publicId, target, fragment) {
         location.replace(target + "/e/${publicId}" + hash);
       })
       .catch(function () {
-        document.body.innerHTML = ${JSON.stringify(offlinePage(title).match(/<body>([\s\S]*)<\/body>/)[1])};
+        document.body.innerHTML = ${JSON.stringify(offlinePage(title).match(/<body>([\s\S]*)<\/body>/)[1]).replace(/<\/script/gi, "<\\/script")};
       });
   })();
 </script>

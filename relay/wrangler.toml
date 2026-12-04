@@ -7,4 +7,4 @@ compatibility_flags = ["nodejs_compat"]
 #   npx wrangler kv namespace create RELAY_KV
 [[kv_namespaces]]
 binding = "RELAY_KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "29e00dad2e6a4021b766b57f829276f4"

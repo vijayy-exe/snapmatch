@@ -47,6 +47,19 @@ TUNNEL_URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 HEALTH_CHECK_INTERVAL = 10
 HEALTH_CHECK_TIMEOUT = 4
 FAILURES_BEFORE_RESTART = 3
+# cloudflared's own "it may take some time to be reachable" warning on a fresh
+# quick tunnel is real -- found live 3 Dec: a brand-new trycloudflare.com
+# subdomain can take longer than HEALTH_CHECK_INTERVAL*FAILURES_BEFORE_RESTART
+# to actually resolve/route, so without this grace period the manager was
+# killing and re-requesting a brand-new tunnel before the first one ever had
+# a chance to become reachable -- a self-inflicted restart loop that burned
+# through Cloudflare's quick-tunnel rate limit for no reason.
+STARTUP_GRACE_SECONDS = 45
+# Cloudflare's bot protection on *.workers.dev rejects urllib's default
+# User-Agent outright (error 1010) before the request reaches the relay's own
+# code -- found live while testing the relay against a real deployment, every
+# register call 403'd until this was added.
+USER_AGENT = "SnapMatch-relay-client/1.0"
 
 
 _active_manager: "TunnelManager | None" = None
@@ -67,24 +80,43 @@ def cloudflared_path():
     return path if path.exists() else None
 
 
+def _install_with_relay() -> tuple[str, str]:
+    """POST /api/install once -- the relay only recognises install_id/secret
+    pairs it issued itself (install:<id> in its KV), so a locally-invented
+    pair always 401s. Found live: every register call failed until this
+    handshake was added."""
+    req = urllib.request.Request(
+        f"{settings.relay_url}/api/install", data=b"", method="POST",
+        headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=10, context=_ssl_context()) as resp:
+        data = json.loads(resp.read())
+    return data["install_id"], data["secret"]
+
+
+def _ensure_relay_credentials(db) -> tuple[str, str]:
+    install_id = get_setting(db, "install_id")
+    secret = get_setting(db, "relay_secret")
+    if install_id and secret:
+        return install_id, secret
+    if settings.relay_url:
+        install_id, secret = _install_with_relay()
+    else:
+        install_id = install_id or secrets.token_urlsafe(16)
+        secret = secret or secrets.token_urlsafe(32)
+    set_setting(db, "install_id", install_id)
+    set_setting(db, "relay_secret", secret)
+    db.commit()
+    return install_id, secret
+
+
 def get_or_create_install_id() -> str:
     with SessionLocal() as db:
-        install_id = get_setting(db, "install_id")
-        if not install_id:
-            install_id = secrets.token_urlsafe(16)
-            set_setting(db, "install_id", install_id)
-            db.commit()
-        return install_id
+        return _ensure_relay_credentials(db)[0]
 
 
 def get_or_create_relay_secret() -> str:
     with SessionLocal() as db:
-        secret = get_setting(db, "relay_secret")
-        if not secret:
-            secret = secrets.token_urlsafe(32)
-            set_setting(db, "relay_secret", secret)
-            db.commit()
-        return secret
+        return _ensure_relay_credentials(db)[1]
 
 
 def sign_body(secret: str, body: bytes) -> str:
@@ -132,7 +164,9 @@ class TunnelManager:
             self._stop_event.wait(5)  # brief pause before retrying a crashed tunnel
 
     def _start_cloudflared_and_watch(self) -> None:
-        cmd = [str(cloudflared_path()), "tunnel", "--url", f"http://127.0.0.1:{settings.guest_port}"]
+        cmd = [str(cloudflared_path()), "tunnel",
+               "--metrics", f"127.0.0.1:{settings.tunnel_metrics_port}",
+               "--url", f"http://127.0.0.1:{settings.guest_port}"]
         self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         url_found = threading.Event()
 
@@ -142,6 +176,15 @@ class TunnelManager:
                 if m and not self.current_url:
                     self.current_url = m.group(0)
                     url_found.set()
+                stripped = line.rstrip()
+                if stripped and "INF |" not in stripped:
+                    # cloudflared's own banner/connectivity-table lines are noise;
+                    # everything else (its real errors) was being silently
+                    # swallowed before this -- found live 3 Dec debugging
+                    # restarts that left no trace in the app's own log. Uses
+                    # warning (not info) because nothing configures a handler
+                    # for INFO -- Python's logging default level is WARNING.
+                    log.warning("cloudflared: %s", stripped)
                 if self._stop_event.is_set():
                     break
 
@@ -155,14 +198,19 @@ class TunnelManager:
             return
 
         self._register_with_relay()
+        started_at = time.monotonic()
         consecutive_failures = 0
         while not self._stop_event.is_set():
-            if self._proc.poll() is not None:
-                self.last_error = "cloudflared process exited"
+            returncode = self._proc.poll()
+            if returncode is not None:
+                self.last_error = f"cloudflared process exited (code {returncode})"
+                log.warning(self.last_error)
                 return
             if self._healthy():
                 self.status = "online"
                 consecutive_failures = 0
+            elif time.monotonic() - started_at < STARTUP_GRACE_SECONDS:
+                pass  # still within the window where a fresh subdomain may not resolve yet
             else:
                 consecutive_failures += 1
                 if consecutive_failures >= FAILURES_BEFORE_RESTART:
@@ -172,13 +220,30 @@ class TunnelManager:
             self._stop_event.wait(HEALTH_CHECK_INTERVAL)
 
     def _healthy(self) -> bool:
+        """Asks cloudflared itself, over localhost, whether its tunnel
+        connection is up.
+
+        This deliberately does NOT fetch the public *.trycloudflare.com address:
+        found live 3 Dec that macOS's resolver often cannot resolve a
+        freshly-created quick-tunnel subdomain for minutes (dig succeeds,
+        getaddrinfo fails), so a public round trip reported a perfectly working
+        tunnel as unhealthy and this manager then SIGTERM'd it and requested a
+        new one -- a restart loop that changed the guest URL constantly and
+        burned through Cloudflare's quick-tunnel rate limit. cloudflared's own
+        /ready is authoritative about the thing we actually care about (is the
+        tunnel connected) and needs no DNS or internet round trip.
+        """
         if not self.current_url:
             return False
         try:
-            req = urllib.request.Request(f"{self.current_url}/healthz")
-            with urllib.request.urlopen(req, timeout=HEALTH_CHECK_TIMEOUT, context=_ssl_context()) as resp:
-                return resp.status == 200
-        except (urllib.error.URLError, TimeoutError, OSError):
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{settings.tunnel_metrics_port}/ready",
+                headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=HEALTH_CHECK_TIMEOUT) as resp:
+                if resp.status != 200:
+                    return False
+                return json.loads(resp.read()).get("readyConnections", 0) > 0
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             return False
 
     def _register_with_relay(self) -> None:
@@ -188,8 +253,11 @@ class TunnelManager:
         with SessionLocal() as db:
             from .db import Event
             from sqlalchemy import select
-            install_id = get_or_create_install_id()
-            secret = get_or_create_relay_secret()
+            try:
+                install_id, secret = _ensure_relay_credentials(db)
+            except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
+                log.warning("relay install handshake failed: %s", exc)
+                return
             for event in db.scalars(select(Event).where(Event.status == "live")).all():
                 body = json.dumps({
                     "install_id": install_id, "public_id": event.public_id,
@@ -197,8 +265,9 @@ class TunnelManager:
                 }).encode()
                 sig = sign_body(secret, body)
                 try:
-                    req = urllib.request.Request(f"{relay_url}/api/register", data=body,
-                                                 headers={"Content-Type": "application/json", "X-Sig": sig})
+                    req = urllib.request.Request(
+                        f"{relay_url}/api/register", data=body,
+                        headers={"Content-Type": "application/json", "X-Sig": sig, "User-Agent": USER_AGENT})
                     urllib.request.urlopen(req, timeout=10, context=_ssl_context())
                 except (urllib.error.URLError, OSError) as exc:
                     log.warning("relay registration failed for event %s: %s", event.public_id, exc)
