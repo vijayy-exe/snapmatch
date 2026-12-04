@@ -279,6 +279,12 @@ def update_settings(event_id: int, name: str = Form(...), event_date: str = Form
     event.retention_days = min(365, max(1, retention_days))
     event.guest_view_until = guest_view_until[:20]
     event.match_threshold = min(0.7, max(0.35, match_threshold))
+    # The maybe band has to move with it. Phase 1 added maybe_threshold as a
+    # column with a sensible default but never wired it to this form, so an
+    # organiser who tightened strictness left the maybe line where it was --
+    # seen live at match=0.43 with maybe=0.60, a 0.17-wide band instead of 0.05,
+    # which dumped hundreds of weak matches into "Is this you?" candidates.
+    event.maybe_threshold = min(0.75, event.match_threshold + settings.maybe_gap)
     event.guests_open = guests_open == "on"
     db.commit()
     return RedirectResponse(f"/dashboard/events/{event.id}", 303)

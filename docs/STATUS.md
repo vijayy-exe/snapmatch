@@ -1,5 +1,58 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Why guests were seeing misclassified photos -- diagnosed 5 Dec 2026
+Vijay reported a lot of wrong photos in galleries. Diagnosed against the live
+event (420 photos, 3,070 faces, 6 guests) rather than guessed at. Four causes,
+in order of size.
+
+**1. The threshold contradicts this project's own measurement.** CLAUDE.md
+records (27 Nov): same person **0.06-0.38**, different people **0.71-1.01**. The
+event threshold was **0.55**, which sits in the gap between them. Of the 796
+photos being shown to guests, **551 (69%) were at a distance beyond the measured
+same-person range**. That is the main cause and it is not subtle.
+
+Re-running the real matcher across thresholds shows which guests are genuine:
+
+| threshold | g1 | g2 | g3 | g4 | g5 | g6 | total shown |
+|-----------|----|----|----|----|----|----|-------------|
+| 0.55 | 17 | 257 | 235 | 4 | 103 | 184 | 800 |
+| 0.45 | 11 | 195 | 151 | 1 | 90 | 136 | 584 |
+| 0.42 | 6 | 145 | 23 | 1 | **90** | 129 | 394 |
+| 0.40 | 0 | 92 | 1 | 1 | **90** | 127 | 311 |
+| 0.35 | 0 | 6 | 0 | 1 | **90** | 119 | 216 |
+
+g5 is flat at 90 from 0.45 all the way down to 0.35, and g6 settles around
+120-130: those are **real** match sets, unaffected by tightening. g2 (257 -> 6)
+and g3 (235 -> 0) collapse completely -- they have no stable plateau at all, so
+their photos were coming from threshold laxity, not from being in them. g2 was
+claiming 257 of 420 photos (61% of the whole event), which is not plausible.
+
+**2. Bad reference selfies.** The guests that collapse (g1-g4) have only a
+`selfie` vector each, taken single-frame before part 2 landed. The stable ones
+have confirmed vectors too: g6 has 4 confirmed and 5 negatives, g5 has 2
+confirmed. A poor selfie sits at a mediocre distance from *everyone*, and a loose
+threshold then sweeps in hundreds of photos. The cure already exists -- the
+3-frame capture (part 2) and "Is this you?" (part 4) -- but these guests predate
+both and are still running on their original single-shot vector.
+
+**3. The quality gate is doing nothing.** All **3,070** faces have
+`height_px = 0`, meaning they were indexed before part 1 added the column, so
+`_matchable` treats them as "not measured" and matches them regardless of size.
+`python -m app.tools.rescan_faces` fixes that. Note it will measure them in the
+*full-resolution* space of those old originals (faces 156-222px), not the capped
+2400px space new photos use -- see the storage-cap entry below.
+
+**4. A real bug, now fixed: the maybe band never followed the strictness slider.**
+Part 1 added `maybe_threshold` as a column with a sensible default but never
+wired it into the settings form, which only ever wrote `match_threshold`. Found
+live at `match=0.43, maybe=0.60` -- a 0.17-wide band instead of 0.05 -- which put
+**605** weak matches into the "Is this you?" candidate pool. `update_settings`
+now moves `maybe_threshold` with it, with a test.
+
+**Not changed without Vijay**: the event's threshold itself. The stability
+analysis above is strong evidence but it is not ground truth -- only he knows who
+is actually in these photos.
+
 ## Can it actually take 4,000+ photos? Measured, 5 Dec 2026
 Vijay asked whether the app copes at that size with disk set aside. Rather than
 answer from the architecture, a realistic event was built and the real endpoints

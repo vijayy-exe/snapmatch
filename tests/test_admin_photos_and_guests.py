@@ -1,6 +1,8 @@
 """T6 O3/O5/O6/O8 routes through real HTTP, via admin_client."""
 from __future__ import annotations
 
+import pytest
+
 from app.db import Guest, Photo
 
 from .conftest import FIXTURES, make_event, make_organiser
@@ -133,3 +135,23 @@ def test_guests_page_counts_and_zero_match_line(db, admin_client):
     assert "2 guests with zero matches" in html, "a hidden-only guest counts as zero"
     import re
     assert sorted(int(x) for x in re.findall(r"<td>(\d+)</td>", html)) == [0, 0, 1]
+
+
+def test_changing_strictness_moves_the_maybe_band_with_it(db, admin_client):
+    """Phase 1 added maybe_threshold but never wired it to the settings form, so
+    tightening strictness left the maybe line behind. Seen live at match=0.43 /
+    maybe=0.60 -- a 0.17-wide band instead of 0.05, dumping hundreds of weak
+    matches into "Is this you?"."""
+    from app.config import settings
+
+    make_organiser(db)
+    event = make_event(db, match_threshold=0.55, maybe_threshold=0.60)
+    resp = admin_client.post(f"/dashboard/events/{event.id}/settings", data={
+        "name": event.name, "event_date": "", "status": "live",
+        "match_threshold": "0.43", "retention_days": "30", "guests_open": "on",
+    }, follow_redirects=False)
+    assert resp.status_code == 303
+
+    db.refresh(event)
+    assert event.match_threshold == pytest.approx(0.43)
+    assert event.maybe_threshold == pytest.approx(0.43 + settings.maybe_gap)
