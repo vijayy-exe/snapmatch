@@ -1,5 +1,43 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Can it actually take 4,000+ photos? Measured, 5 Dec 2026
+Vijay asked whether the app copes at that size with disk set aside. Rather than
+answer from the architecture, a realistic event was built and the real endpoints
+measured: **4,000 photos, 28,000 faces, 150 guests, 28,000 matches**, with faces
+clustered around guest vectors so distances land in the realistic 0.1-0.5 band
+(random vectors match nothing and would have proved nothing).
+
+| | Result |
+|---|---|
+| `rematch_event` (every signup, every Me/Not me) | **2.4s** |
+| Guest feed, first load (busiest guest, 225 photos) | 23 ms, 50 KB |
+| Guest feed poll (304, the common case) | 3 ms, 0 KB |
+| `/api/me/candidates` | 9 ms |
+| Admin dashboard / event page / photos (4,000) | 7-9 ms |
+| Admin status poll | 6 ms |
+| Admin guests (150) | **243 ms -> 13 ms**, see below |
+
+Also confirmed: no SQLite variable-limit failure from `_reconcile`'s `IN` clause
+over 4,000 photo ids (modern SQLite allows 32,766, so the ceiling there is around
+30,000 photos, well past anything planned).
+
+**One real defect found, and fixed.** The admin guests page was an N+1: it
+touched `guest.matches` per guest, pulling every Match row into Python just to
+test a boolean, and the template then counted them again per row. 243ms at 150
+guests versus single-digit ms for every other admin page -- and it grew with the
+event, so it was slowest exactly when the organiser would be looking at it.
+Replaced with one grouped count: **13ms**, and verified to produce byte-identical
+numbers to the old per-guest version across all 150 guests, plus a test covering
+the "a guest whose only match is hidden counts as zero" case.
+
+**The one number to keep an eye on** is `rematch_event` at 2.4s. It is ~20x better
+than before the vectorisation, but it runs on every guest signup and every
+"Me"/"Not me" tap, so at 4,000 photos a guest waits ~2.4s after their selfie.
+That is acceptable but it is now the slowest thing a guest touches, and it grows
+with photos x guests. If it ever needs to come down further, the work is in
+`_reconcile` (28,000 Match rows loaded and diffed per call), not in the distance
+maths, which is no longer the expensive part.
+
 ## Stored originals capped at 2400px -- 5 Dec 2026
 Vijay's call, after the measurements below: he is planning 4,000+ photos and the
 laptop has 31 GB free on a disk already 85% full. Measured per photo on real

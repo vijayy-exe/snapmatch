@@ -16,7 +16,7 @@
   {% for g in guests %}
   <tr>
     <td>{{ g.created_at.strftime("%d %b %H:%M") }}</td>
-    <td>{{ g.matches|rejectattr("hidden")|list|length }}</td>
+    <td>{{ match_counts.get(g.id, 0) }}</td>
     <td>{{ g.last_seen_at.strftime("%d %b %H:%M") if g.last_seen_at else "Not yet" }}</td>
     <td>{{ "Yes" if g.email else "No" }}</td>
     <td>

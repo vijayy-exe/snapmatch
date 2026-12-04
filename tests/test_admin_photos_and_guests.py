@@ -108,3 +108,28 @@ def test_share_kit_pages_render(admin_client):
     for path in ("share", "poster", "cards"):
         resp = admin_client.get(f"/dashboard/events/{event_id}/{path}")
         assert resp.status_code == 200
+
+
+def test_guests_page_counts_and_zero_match_line(db, admin_client):
+    """Guards the grouped-count query that replaced an N+1 over guest.matches
+    (243ms -> 13ms at 150 guests / 28k matches). Correctness, not speed: the
+    per-guest number and the "zero matches" line must still be right, including
+    for a guest with only a hidden match, who counts as zero."""
+    from app.db import Match, Photo
+    from .test_matching_bands import add_guest, add_photo, v
+
+    make_organiser(db)
+    event = make_event(db)
+    seen = add_guest(db, event, v(0.0))
+    none_yet = add_guest(db, event, v(5.0))
+    only_hidden = add_guest(db, event, v(9.0))
+    photo = add_photo(db, event, [v(0.0)])
+    other = add_photo(db, event, [v(9.0)])
+    db.add(Match(guest_id=seen.id, photo_id=photo.id, distance=0.1, band="strong"))
+    db.add(Match(guest_id=only_hidden.id, photo_id=other.id, distance=0.1, band="strong", hidden=True))
+    db.commit()
+
+    html = admin_client.get(f"/dashboard/events/{event.id}/guests").text
+    assert "2 guests with zero matches" in html, "a hidden-only guest counts as zero"
+    import re
+    assert sorted(int(x) for x in re.findall(r"<td>(\d+)</td>", html)) == [0, 0, 1]
