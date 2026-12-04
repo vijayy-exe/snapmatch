@@ -144,7 +144,10 @@ def test_face_crop_is_served_for_a_real_candidate(db, guest_client):
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "image/jpeg"
     with Image.open(io.BytesIO(resp.content)) as img:
-        assert max(img.size) <= 160, "crops are small on purpose -- a face, not a photo"
+        # Exactly the target, not merely under it: thumbnail() only shrinks, so a
+        # face that is small in the web-size image used to come back ~60px and the
+        # browser upscaled it badly. The guest has to be able to recognise it.
+        assert max(img.size) == 160
 
 
 def test_tampered_crop_signature_is_refused(db, guest_client):

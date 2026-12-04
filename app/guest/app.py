@@ -464,7 +464,17 @@ def img_face(face_id: int, g: int, d: int, s: str, db: Session = Depends(get_db)
         if box[2] <= box[0] or box[3] <= box[1]:
             raise HTTPException(404)
         crop = image.crop(box)
-        crop.thumbnail((FACE_CROP_PX, FACE_CROP_PX))
+        # Resized to the target, not thumbnail()'d: thumbnail only ever shrinks, so
+        # a face that is small in the web-size image stayed ~60px and the browser
+        # then upscaled it badly in an 80px card. The guest has to be able to
+        # actually recognise the face for this question to mean anything, so scale
+        # up to the target too. Measured on a real photo: a 186px face in a 4000px
+        # original is only ~60px once the image is capped at 1600.
+        long_side = max(crop.width, crop.height)
+        if long_side and long_side != FACE_CROP_PX:
+            ratio = FACE_CROP_PX / long_side
+            crop = crop.resize((max(1, round(crop.width * ratio)),
+                                max(1, round(crop.height * ratio))), Image.LANCZOS)
         buf = io.BytesIO()
         crop.save(buf, format="JPEG", quality=85)
     return Response(buf.getvalue(), media_type="image/jpeg",
