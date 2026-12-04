@@ -1,5 +1,37 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Broken-image question marks in the guest gallery -- fixed, 5 Dec 2026
+Found by Vijay testing on a real phone, not by any test: some photos in a guest's
+grid showed as broken-image question marks.
+
+**Not a missing file and not a bad URL.** The files were all on disk and the
+`404` was *correct*: those photos had stopped being that guest's. Guest 5 signed
+up after guest 4, was clearly nearer to those faces, and took them under part 1's
+"one face, one guest" rule. Confirmed from the live database -- photos 32, 100,
+113, 167, 186, 187, 250 and 327 had moved from guest 4 to guest 5.
+
+**The real gap, and it is one phase 1 introduced.** `/api/g/feed` is incremental:
+it returns only `items` with `seq > since`, and the client appended them to an
+array that never shrank. That was sound when a match could only ever be *added*,
+which was true before phase 1. Part 1 made matches withdrawable (a nearer guest
+takes the photo; "Not me" removes it) without giving the client any way to learn
+it -- so the tile stayed, pointing at an image URL the server then rightly
+refused. The count in the header was already correct, which is why the grid and
+the count disagreed.
+
+Fixed in two layers:
+- The feed now also returns `ids`: the authoritative list of photo ids that are
+  this guest's right now. The client prunes anything missing from it and
+  re-renders. Ids only, so it stays a few bytes per photo even for a whole
+  wedding. The existing ETag already changes on a removal (it includes `total`),
+  so this needed no extra round trip.
+- A tile whose image fails now removes itself, as a safety net for the gap
+  between two poll ticks. A tile that cannot show its photo is of no use anyway.
+
+Covered by a unit test that reproduces the exact live sequence (early guest sees
+the photo, nearer guest signs up, feed must report it gone and the image must
+404) and a Playwright test that the tile actually disappears from the grid.
+
 ## Phase 1 upgrade part 5 (measure and set the values) -- harness done, the run is blocked on real data, 4 Dec 2026
 `bench/rules_eval.py` is written and **verified working end to end**, but the
 numbers it exists to produce do not exist yet, and nothing here can invent them.

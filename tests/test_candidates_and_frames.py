@@ -237,3 +237,55 @@ def test_maybe_photos_are_not_in_the_feed_or_behind_an_image_url(db, guest_clien
 
     resp = guest_client.get(signing.image_url(photo.id, "web", guest.id))
     assert resp.status_code == 404
+
+
+# --------------------------------------------------------------------------
+# Feed removals (found live: broken-image question marks in a real gallery)
+# --------------------------------------------------------------------------
+
+def test_feed_reports_the_authoritative_id_list(db, guest_client):
+    """`items` is incremental and only ever adds. `ids` is the full current set,
+    which is the only way a client can learn a photo stopped being theirs."""
+    make_organiser(db)
+    event = make_event(db, match_threshold=0.55, maybe_threshold=0.60)
+    guest = add_guest(db, event, v(0.00))
+    photo = add_photo(db, event, [v(0.10)])
+    matching.rematch_event(db, event.id)
+    db.commit()
+
+    body = guest_client.get("/api/g/feed", headers={"X-Guest-Token": guest.token}).json()
+    assert body["ids"] == [photo.id]
+
+
+def test_a_nearer_late_guest_removes_the_photo_from_the_first_guests_feed(db, guest_client):
+    """The exact bug seen live: guest 5 signed up later, "one face one guest" gave
+    them photos guest 4 had already been shown, and guest 4's page kept the tiles
+    pointing at image URLs the server then refused -- question marks in the grid.
+
+    The image 404 is correct (the photo is not theirs). What was missing was any
+    way for the client to know, which `ids` now provides.
+    """
+    make_organiser(db)
+    event = make_event(db, match_threshold=0.55, maybe_threshold=0.60)
+    early = add_guest(db, event, v(0.00))
+    photo = add_photo(db, event, [v(0.50)])
+    matching.rematch_event(db, event.id)
+    db.commit()
+
+    body = guest_client.get("/api/g/feed", headers={"X-Guest-Token": early.token}).json()
+    assert body["ids"] == [photo.id]
+    assert [i["id"] for i in body["items"]] == [photo.id]
+
+    late = add_guest(db, event, v(0.48))  # clearly nearer -- takes the face
+    db.commit()
+    matching.rematch_guest(db, late.id)
+    db.commit()
+
+    body = guest_client.get("/api/g/feed", headers={"X-Guest-Token": early.token}).json()
+    assert body["ids"] == [], "the feed must say the photo is gone, not just stop mentioning it"
+    assert body["total"] == 0
+    # And the image really is refused, which is what produced the question mark.
+    assert guest_client.get(signing.image_url(photo.id, "thumb", early.id)).status_code == 404
+    # The late guest has it instead.
+    assert guest_client.get("/api/g/feed",
+                            headers={"X-Guest-Token": late.token}).json()["ids"] == [photo.id]

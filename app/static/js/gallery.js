@@ -111,6 +111,19 @@
 
       const newOnes = body.items.filter((it) => it.seq > cursor);
       cursor = body.cursor;
+
+      // Drop anything that is no longer this guest's. A match can now be
+      // withdrawn -- a guest who signs up later and is clearly nearer takes the
+      // photo ("one face, one guest"), or a "Not me" removes it -- and `items`
+      // only ever grew, so those tiles stayed on the page with an image URL the
+      // server now (correctly) refuses: a broken-image question mark.
+      if (Array.isArray(body.ids)) {
+        const live = new Set(body.ids);
+        const before = items.length + pendingNew.length;
+        items = items.filter((it) => live.has(it.id));
+        pendingNew = pendingNew.filter((it) => live.has(it.id));
+        if (items.length + pendingNew.length !== before) renderAll();
+      }
       if (newOnes.length) {
         if (items.length === 0) {
           items = newOnes;
@@ -234,10 +247,25 @@
   });
 
   function tileHtml(item, index) {
-    return `<button type="button" class="tile" data-index="${index}">
-      <img loading="lazy" src="${item.thumb}" alt="">
+    // data-photo + the error handler are the safety net under the `ids` pruning
+    // above: between two poll ticks a photo can stop being this guest's, and a
+    // broken-image question mark is the worst possible way for them to find out.
+    // Hiding the tile is right even if the image failed for some other reason --
+    // a tile that cannot show its photo is of no use to anyone.
+    return `<button type="button" class="tile" data-index="${index}" data-photo="${item.id}">
+      <img loading="lazy" src="${item.thumb}" alt="" onerror="window.snapmatchTileFailed&&window.snapmatchTileFailed(${item.id})">
     </button>`;
   }
+
+  window.snapmatchTileFailed = function (photoId) {
+    const had = items.length + pendingNew.length;
+    items = items.filter((it) => it.id !== photoId);
+    pendingNew = pendingNew.filter((it) => it.id !== photoId);
+    if (items.length + pendingNew.length !== had) {
+      renderAll();
+      updateHeader(items.length);
+    }
+  };
 
   let shown = [];
 

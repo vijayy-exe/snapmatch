@@ -210,3 +210,59 @@ def test_is_this_you_step_shows_a_crop_and_answering_moves_on(db, live_guest_ser
     page.wait_for_selector("#galleryRoot:not([hidden])", timeout=10000)
     # Saying "Me" confirms the match, so the photo is now shown.
     page.wait_for_function("document.querySelectorAll('#photoGrid .tile').length === 1", timeout=10000)
+
+
+def test_tile_disappears_when_a_photo_stops_being_this_guests(db, live_guest_server, page):
+    """Found live: a photo taken over by a later, nearer guest left a broken-image
+    question mark in the first guest's grid. The tile must go, not break."""
+    import numpy as np
+
+    from app import matching
+    from app.db import Face, GuestVector
+    from app.faces import to_bytes
+
+    def vec(x: float) -> bytes:
+        arr = np.zeros(128, dtype=np.float32)
+        arr[0] = x
+        return to_bytes(arr)
+
+    make_organiser(db)
+    event = make_event(db, match_threshold=0.55, maybe_threshold=0.60)
+    early = Guest(event_id=event.id, embedding=vec(0.0), consent_text_version="test")
+    db.add(early)
+    db.flush()
+    db.add(GuestVector(guest_id=early.id, kind="selfie", vector=vec(0.0)))
+
+    data = (FIXTURES / "obama2.jpg").read_bytes()
+    key, w, h = storage.save_photo(event.id, data)[:3]
+    photo = Photo(event_id=event.id, original_name="s.jpg", storage_key=key, width=w, height=h,
+                  status="done", face_count=1, seq=seq.next_photo_seq(db, event.id))
+    db.add(photo)
+    db.flush()
+    db.add(Face(photo_id=photo.id, event_id=event.id, embedding=vec(0.50), box="10,10,110,110",
+                height_px=100, det_score=1.0, sharpness=500.0))
+    db.commit()
+    matching.rematch_event(db, event.id)
+    db.commit()
+
+    page.goto(f"{live_guest_server}/g#g={early.token}", wait_until="networkidle")
+    # This guest has a strong match, so "Is this you?" is offered first; skip past
+    # it to get to the grid, which is what this test is about.
+    page.wait_for_selector("#candidatesStep:not([hidden]), #galleryRoot:not([hidden])", timeout=10000)
+    if page.locator("#candidatesStep").is_visible():
+        page.click("#candidatesSkipBtn")
+    page.wait_for_selector("#galleryRoot:not([hidden])", timeout=10000)
+    page.wait_for_function("document.querySelectorAll('#photoGrid .tile').length === 1", timeout=10000)
+
+    # A clearly nearer guest turns up and takes the face.
+    late = Guest(event_id=event.id, embedding=vec(0.48), consent_text_version="test")
+    db.add(late)
+    db.flush()
+    db.add(GuestVector(guest_id=late.id, kind="selfie", vector=vec(0.48)))
+    db.commit()
+    matching.rematch_guest(db, late.id)
+    db.commit()
+
+    # The next poll must remove the tile rather than leave it broken.
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_function("document.querySelectorAll('#photoGrid .tile').length === 0", timeout=20000)

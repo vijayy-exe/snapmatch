@@ -287,6 +287,14 @@ def api_feed(request: Request, since: int = 0, db: Session = Depends(get_db)):
     return JSONResponse({
         "cursor": max_seq,
         "total": total,
+        # The authoritative set of photos that are this guest's *right now*.
+        # `items` is incremental (seq > since) and only ever adds, which was fine
+        # when a match could never be withdrawn. Phase 1 changed that: "one face,
+        # one guest" means a guest who signs up later and is clearly nearer takes
+        # a photo away, and a "Not me" removes one. Without this list the client
+        # had no way to learn a tile had gone and left a broken image behind.
+        # Ids only -- a few bytes each even for a whole wedding.
+        "ids": [m.photo_id for m in matches],
         "items": items,
         "processing": {"pending": pending},
         "event": {"status": guest.event.status, "guest_view_until": guest.event.guest_view_until,
