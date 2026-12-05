@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Your events</h1>
+<form method="post" action="/dashboard/events" class="card row">
+  <input name="name" placeholder="Event name, e.g. Priya and Arjun wedding" required>
+  <input name="event_date" type="date">
+  <button class="btn">Create event</button>
+</form>
+{% if not events %}<p class="muted">No events yet. Create one above.</p>{% endif %}
+<div class="list">
+{% for e, s in events %}
+  <a class="card event" href="/dashboard/events/{{ e.id }}">
+    <div><b>{{ e.name }}</b><div class="muted">{{ e.event_date or "No date" }}</div></div>
+    <div class="stats"><span>{{ s.photos }} photos</span><span>{{ s.guests }} guests</span><span>{{ s.matches }} matches</span></div>
+  </a>
+{% endfor %}
+</div>
+{% endblock %}

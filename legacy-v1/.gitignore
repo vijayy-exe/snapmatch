@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+models/
+data/
+tests/fixtures/
+.env
+snapmatch2/
+.DS_Store

@@ -1,0 +1,14 @@
+# Reverse proxy with automatic HTTPS (Let's Encrypt) for the DuckDNS subdomain.
+# Replace yoursubdomain.duckdns.org and the email below, then copy this file to /etc/caddy/Caddyfile.
+{
+	email you@example.com
+}
+
+yoursubdomain.duckdns.org {
+	# Photo uploads can be large; raise the body size limit (default is 1 MiB).
+	request_body {
+		max_size 50MB
+	}
+	reverse_proxy 127.0.0.1:8000
+	encode gzip
+}

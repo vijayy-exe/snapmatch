@@ -1,0 +1,27 @@
+[Unit]
+Description=SnapMatch (FastAPI + uvicorn)
+After=network.target
+
+[Service]
+Type=simple
+User=snapmatch
+WorkingDirectory=/opt/snapmatch
+EnvironmentFile=/opt/snapmatch/.env
+# One worker: the matching worker thread lives inside this one process.
+# Running more than one uvicorn worker would start it more than once.
+# --proxy-headers (trusting 127.0.0.1, where Caddy runs) makes request.client.host the
+# real guest IP instead of Caddy's own address -- without it, every guest looks like the
+# same IP to the app, and the per-IP rate limit on guest signups (SNAP_GUEST_RATE_LIMIT)
+# would collapse into one shared bucket for the whole event instead of one per guest.
+ExecStart=/opt/snapmatch/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=5
+
+# Light sandboxing. Loosen if something under these breaks.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/snapmatch/data
+
+[Install]
+WantedBy=multi-user.target

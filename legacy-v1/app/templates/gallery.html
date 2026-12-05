@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Your photos from {{ event.name }}{% endblock %}
+{% block mainclass %}wrap wide{% endblock %}
+{% block content %}
+<h1>Your photos</h1>
+<p class="lead">{{ event.name }}</p>
+{% if photos %}
+  <p>
+    <a class="btn" href="/g/{{ guest.token }}/download.zip">Download all ({{ photos|length }})</a>
+    <a class="btn ghost" href="/g/{{ guest.token }}/download.zip?variant=original">Download all, original quality</a>
+  </p>
+  <div class="gallery" id="gallery">
+  {% for p in photos %}
+    <figure>
+      <button type="button" class="thumb-btn" data-index="{{ loop.index0 }}"
+              data-full="/g/{{ guest.token }}/p/{{ p.id }}/web" data-dl="/g/{{ guest.token }}/p/{{ p.id }}/original">
+        <img loading="lazy" src="/g/{{ guest.token }}/p/{{ p.id }}/thumb" alt="Photo {{ loop.index }}">
+        {% if p.id in confidence %}<span class="confidence">{{ confidence[p.id] }}%</span>
+        {% else %}<span class="confidence muted">Shared</span>{% endif %}
+      </button>
+      <figcaption>
+        <a href="/g/{{ guest.token }}/p/{{ p.id }}/original">Download</a>
+        <form method="post" action="/g/{{ guest.token }}/hide/{{ p.id }}" class="inline"><button class="link">Not me</button></form>
+        <form method="post" action="/g/{{ guest.token }}/report/{{ p.id }}" class="inline"
+              onsubmit="return confirm('Report this photo? It will be hidden for everyone until the host reviews it.')">
+          <button class="link">Report</button>
+        </form>
+      </figcaption>
+    </figure>
+  {% endfor %}
+  </div>
+
+  <div id="viewer" class="viewer" hidden>
+    <button type="button" class="viewer-close" id="viewerClose" aria-label="Close">&times;</button>
+    <div class="viewer-stage" id="viewerStage">
+      <img id="viewerImg" alt="">
+    </div>
+    <div class="viewer-actions">
+      <button type="button" class="btn" id="viewerDownload">Download</button>
+      <button type="button" class="btn ghost" id="viewerShare" hidden>Share</button>
+    </div>
+  </div>
+  <script src="/static/gallery.js"></script>
+{% else %}
+  <div class="card"><p>No photos of you yet. The photographer may still be uploading. We will email you when we find you.</p></div>
+{% endif %}
+
+{% if event.guest_uploads %}
+<div class="card">
+  <h2>Add your photos</h2>
+  <p class="small muted">Share photos from your phone. Anyone we find in them gets a copy, the same as the photographer's photos.
+    {% if event.guest_uploads_need_approval %}The host reviews them before they go out.{% endif %}</p>
+  <form method="post" action="/g/{{ guest.token }}/uploads" enctype="multipart/form-data">
+    <label class="drop" id="uploadDrop">
+      <input type="file" name="files" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple required>
+      <span>Choose photos or drop them here</span>
+    </label>
+    <label class="check"><input type="checkbox" name="rights" required>
+      I took these photos, or have the right to share them, and I'm fine with people in them receiving copies.</label>
+    <button class="btn">Upload</button>
+  </form>
+
+  {% if my_uploads %}
+  <h3 class="small">My uploads ({{ my_uploads|length }})</h3>
+  <div class="thumbs">
+    {% for p in my_uploads %}
+    <figure>
+      {% if p.reported %}
+      <div class="thumbs-placeholder">Reported</div>
+      {% else %}
+      <img loading="lazy" src="/g/{{ guest.token }}/p/{{ p.id }}/thumb" alt="Your upload">
+      {% endif %}
+      <figcaption>
+        {% if p.reported %}<span class="bad">reported</span>
+        {% elif not p.approved %}<span class="muted">awaiting review</span>
+        {% else %}shared{% endif %}
+        <form method="post" action="/g/{{ guest.token }}/uploads/{{ p.id }}/delete" class="inline"
+              onsubmit="return confirm('Delete this upload?')"><button class="link small">delete</button></form>
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card muted small">
+  <p>This page is private to you. Anyone with this link can see these photos, so share it carefully.</p>
+  <form method="post" action="/g/{{ guest.token }}/delete" onsubmit="return confirm('Delete your email and face data? You will stop getting photos from this event.')">
+    {% if my_uploads %}
+    <label class="check"><input type="checkbox" name="delete_uploads" checked> Also delete the {{ my_uploads|length }} photo{{ "" if my_uploads|length == 1 else "s" }} I uploaded</label>
+    {% endif %}
+    <button class="btn danger">Delete my data</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SnapMatch</title>
+<style>
+  body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;
+       min-height:100vh;margin:0;background:#fafafa;color:#111}
+  .box{text-align:center;padding:20px}
+  a{color:#111}
+</style>
+</head>
+<body>
+<div class="box">
+  <p>Taking you to your photos&hellip;</p>
+  <p><noscript>JavaScript is needed to follow this link. <a id="fallback" href="#">Tap here</a> if nothing happens.</noscript></p>
+</div>
+<script>
+// deploy/laptop.sh rewrites the next line on every run, pointing at the current
+// cloudflared tunnel URL (it changes every time the tunnel restarts).
+const TARGET = "https://REPLACE-ME.trycloudflare.com";
+
+const params = new URLSearchParams(location.search);
+let dest = null;
+if (params.has("e")) dest = TARGET + "/e/" + encodeURIComponent(params.get("e"));
+else if (params.has("g")) dest = TARGET + "/g/" + encodeURIComponent(params.get("g"));
+
+if (dest) {
+  document.getElementById("fallback") && (document.getElementById("fallback").href = dest);
+  location.replace(dest);
+} else {
+  document.querySelector(".box p").textContent =
+    "This is the SnapMatch redirect page. Use the link or QR code the photographer gave you.";
+}
+</script>
+</body>
+</html>
