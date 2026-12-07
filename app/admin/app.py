@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import importing, links, mailer, network, rate, storage, tunnel
+from .. import importing, lifecycle, links, mailer, network, rate, storage, tunnel
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
@@ -93,6 +93,16 @@ def login(request: Request, password: str = Form(...), db: Session = Depends(get
 def logout(request: Request):
     request.session.clear()
     return RedirectResponse("/", 303)
+
+
+@app.post("/dashboard/stop")
+def stop_app(request: Request, organiser: Organiser = Depends(current_organiser)):
+    """"Stop SnapMatch" (docs/15). Only the packaged launcher registers a stop handler
+    (app.lifecycle); under dev mode (python -m app.run) there is none, so this 404s --
+    there is nothing for it to do, and the normal way to stop is Ctrl+C."""
+    if not lifecycle.request_stop():
+        raise HTTPException(404, "Nothing to stop: this process was not started by the launcher.")
+    return render(request, "stopping.html")
 
 
 # ---------- shared helpers ----------

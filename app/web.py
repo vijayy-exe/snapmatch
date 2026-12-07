@@ -10,6 +10,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from . import lifecycle
 from .config import BASE_DIR
 
 templates = Jinja2Templates(directory=BASE_DIR / "app" / "templates")
@@ -31,6 +32,10 @@ def _icon_sprite() -> str:
 
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
     ctx.setdefault("icon_sprite", _icon_sprite())
+    # Only the packaged launcher (app.launcher) registers a stop handler; dev mode
+    # (python -m app.run, what the live wedding event runs today) is stopped with
+    # Ctrl+C, so base.html hides the "Stop SnapMatch" button there.
+    ctx.setdefault("launcher_active", lifecycle.is_launcher_active())
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
 

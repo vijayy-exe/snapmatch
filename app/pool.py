@@ -53,6 +53,28 @@ def _ensure_pools() -> tuple[ProcessPoolExecutor, ProcessPoolExecutor]:
     return _photo_pool, _selfie_pool
 
 
+def warm() -> None:
+    """Force both pools to exist and block until at least one worker in each has
+    finished loading dlib's models, by running a trivial detection task and waiting
+    for it (docs/15 "start the face process pool and warm the models... run on a tiny
+    test image") -- called once by app.launcher before the dashboard opens, so the
+    first real selfie of the event does not pay the model-load cost.
+
+    Only guarantees the *first* worker per pool is warm, not every one of them: with
+    several photo workers, submitting one task only occupies one. That is still worth
+    doing because the selfie pool (the latency-sensitive one) always has exactly one
+    worker, so this fully warms it; any remaining cold photo workers warm themselves
+    on whichever real photo lands on them first, same as today.
+    """
+    photo_pool, selfie_pool = _ensure_pools()
+    tiny = Image.new("RGB", (16, 16), color=(128, 128, 128))
+    buf = io.BytesIO()
+    tiny.save(buf, "JPEG")
+    data = buf.getvalue()
+    photo_pool.submit(_detect_selfie_task, data).result()
+    selfie_pool.submit(_detect_selfie_task, data).result()
+
+
 def shutdown() -> None:
     global _photo_pool, _selfie_pool
     if _photo_pool:

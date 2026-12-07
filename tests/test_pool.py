@@ -75,6 +75,12 @@ def test_blurry_selfie_scores_lower_than_sharp_one():
     assert blurry.blur_score < sharp.blur_score
 
 
+def test_warm_creates_both_pools_and_does_not_raise():
+    pool.warm()
+    assert pool._photo_pool is not None
+    assert pool._selfie_pool is not None
+
+
 def test_decompression_bomb_guard_rejects_oversized_image(monkeypatch):
     # Use a tiny limit instead of building a real 120MP file, to keep the test fast.
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)

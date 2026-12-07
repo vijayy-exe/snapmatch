@@ -21,6 +21,10 @@
       {% if organiser.password_hash %}<form method="post" action="/logout" style="display:inline;margin:0">
         <button type="submit" style="background:none;border:none;color:var(--text-muted);text-decoration:underline;cursor:pointer;font:inherit">Log out</button>
       </form>{% endif %}
+      {% if launcher_active %}<form method="post" action="/dashboard/stop" style="display:inline;margin:0"
+            onsubmit="return confirm('Stop SnapMatch? Guests will not be able to reach this event until it is started again.')">
+        <button type="submit" style="background:none;border:none;color:var(--text-muted);text-decoration:underline;cursor:pointer;font:inherit">Stop SnapMatch</button>
+      </form>{% endif %}
     </nav>
     {% endif %}
     <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle dark mode" aria-pressed="false">

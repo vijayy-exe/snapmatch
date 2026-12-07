@@ -1,5 +1,67 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T12 Packaging, started: the launcher (not yet the PyInstaller build itself) -- 7 Dec 2026
+
+Both Phase 1 user-blocked items (T10 data, T11 venue/phone tests) are still waiting on
+Vijay, so this starts Phase 2's T12 at his request, ahead of the wedding -- Phase 2 is
+normally "only relevant once he wants to productise this for other organisers," so
+this is explicitly early and may be revisited rather than assumed permanent.
+
+Built the one-click-start runtime (docs/15) as a genuinely new entry point,
+**`app/launcher.py`**, rather than changing `app/run.py` -- `app.run` is what the live
+wedding event starts with today, and nothing about how it runs should change as a side
+effect of packaging work. `app.launcher` will become the PyInstaller entry point once
+that exists.
+
+- **`app/migrate.py`**: backs up the sqlite file (WAL checkpoint, then a timestamped
+  copy) before running `alembic upgrade head` in-process, raising with the backup's
+  path named in the message if the migration itself fails. `db.init_db()`'s existing
+  "tell a human to run alembic by hand" behaviour is untouched -- this is additive, for
+  the packaged app, which has no terminal for that message to reach.
+- **`app/pool.py` gained `warm()`**: creates both pools and blocks on one trivial
+  detection task per pool, so the dlib models are loaded before the dashboard opens
+  rather than on the first real selfie. Only guarantees the *first* worker per pool is
+  warm (noted honestly in the docstring) -- enough for the selfie pool, which only ever
+  has one worker.
+- **`app/lifecycle.py`** (new, tiny, dependency-free): a stop-handler registry so the
+  admin app can offer "Stop SnapMatch" without importing the launcher, and the launcher
+  can register a handler without importing the admin app -- avoids a circular import
+  between the two. `app.web.render()` now passes `launcher_active` into every template
+  automatically; `base.html` only shows the Stop button when it is true, which is never
+  the case under `app.run` (dev mode, Ctrl+C is how that stops).
+- **`POST /dashboard/stop`**: calls the registered handler (sets `should_exit` on both
+  uvicorn servers) and renders a small "Stopping SnapMatch" page; 404s if nothing
+  registered one, which is correct for `app.run`.
+- **A real bug caught by the new tests, not written to match one already seen**:
+  `sqlite_path()`'s first draft used `urlsplit(settings.database_url).path` directly,
+  which doubles the leading slash for this project's always-absolute `data_dir`
+  (`sqlite:////abs/path` -> `path="//abs/path"` -- `urlsplit` has no netloc to absorb
+  the extra slash). `test_sqlite_path_matches_the_configured_database_url` failed
+  against the real implementation; fixed by stripping exactly one leading slash when
+  doubled.
+- **Hand-verified end-to-end, not only through TestClient** (which never opens a real
+  socket or spawns a real browser): ran `python -m app.launcher` for real against an
+  isolated `SNAP_DATA_DIR` with the tunnel disabled (`SNAP_START_TUNNEL=0`, to avoid
+  touching the live event's relay registration) -- the full migration chain ran from
+  scratch, the browser genuinely opened to `/setup`, both apps answered `/healthz`,
+  a real organiser profile was created over HTTP, the dashboard showed the Stop button,
+  and `POST /dashboard/stop` shut the whole process down (confirmed with `ps -p
+  <pid>` finding nothing afterward). Confirmed the live wedding database
+  (`~/Library/Application Support/SnapMatch/snapmatch.db`) was untouched by any of this
+  -- no new backup file appeared there, threshold still 0.40/0.45 from the accuracy fix
+  above.
+- **Not done yet, each a separate follow-up**: dynamically picking two free ports
+  (docs/15 step 2) -- the current fixed ports are also baked into QR codes, relay
+  registration and signed URLs elsewhere, so this needs more care than this pass gave
+  it; the in-browser "small start page" showing live step progress while migration/
+  warming run (right now that only logs to a console a packaged app's user will not
+  see); the PyInstaller spec file and GitHub Actions CI builds (the actual "packaging"
+  half of T12); `THIRD_PARTY_NOTICES.txt` generation; the unsigned-app install guide.
+  | tests: 17 new (`test_migrate.py` x6, `test_pool.py::test_warm...` x1,
+  `test_lifecycle.py` x3, `test_stop_route.py` x5, plus the `_clean_lifecycle` autouse
+  fixture in conftest.py). `pytest -q`: 156 passed, 4 skipped (unchanged skips).
+
+## Live-event accuracy fix, part 2: applied the backfill and found a second live bug -- 7 Dec 2026
 ## Live-event accuracy fix, part 2: applied the backfill and found a second live bug -- 7 Dec 2026
 
 Continuing the 5 Dec diagnosis above. Backed up `snapmatch.db` (WAL checkpointed first, so

@@ -90,6 +90,18 @@ def db():
 
 
 @pytest.fixture(autouse=True)
+def _clean_lifecycle():
+    """app.lifecycle's registered stop handler is a module-level global, same
+    pollution risk as the rate-limit hits below: a test that registers one (to
+    exercise /dashboard/stop) would otherwise leave it in place for every later
+    test in the session, making an unrelated test's request look launcher-active."""
+    from app import lifecycle
+    lifecycle.register_stop_handler(None)
+    yield
+    lifecycle.register_stop_handler(None)
+
+
+@pytest.fixture(autouse=True)
 def _clean_rate_limits():
     """app.web.rate_limit keeps its hit counts in a module-level dict, shared for
     the whole pytest session since every test's TestClient appears to come from
