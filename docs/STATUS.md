@@ -51,11 +51,20 @@ than any other guest's floor. That is either a genuinely very-photographed perso
 selfie/vector problem making g8 match broadly; the sweep alone cannot tell which, and it
 needs the organiser's eyes on g8's actual gallery before anything is concluded.
 
-**Not changed: the event's `match_threshold` itself** (still 0.43), for the same reason as
-5 Dec: this data shows which guests are *unstable*, not who is actually in which photo --
-that is the organiser's call to make, not a number to pick from a stability plot alone.
+**4. Threshold set to 0.40**, Vijay's call (he chose to skip checking g8 individually and
+asked for a reasonable pick from the data above): 0.40 is exactly where g3 (232->1) and g1
+(12->0) finish collapsing -- the clearest noise -- while g5/g6/g7 cost nothing, since their
+plateaus were already flat by 0.45. g2 stays partially elevated (92) rather than fully
+resolving until 0.35, but 0.35 also fully zeroes g6, which looks stable the whole way down
+-- too aggressive a cut for a guest with a real, if small, match set. Applied directly to
+the event row (`match_threshold=0.40`, `maybe_threshold=0.45` via the same formula) and
+`rematch_event` run: 407 strong matches (down from 980 at the old 0.43/stale-band state),
+359 maybe. Verified the per-guest counts after rematch match the sweep's 0.40 row exactly.
+`pytest -q`: 141 passed, 4 skipped, unchanged.
 
-## Why guests were seeing misclassified photos -- diagnosed 5 Dec 2026
+**g8 remains unresolved** (133 matches even at 0.40, same anomaly as above) -- worth a look
+in the admin dashboard next time, not urgent enough to block on today.
+
 ## Why guests were seeing misclassified photos -- diagnosed 5 Dec 2026
 Vijay reported a lot of wrong photos in galleries. Diagnosed against the live
 event (420 photos, 3,070 faces, 6 guests) rather than guessed at. Four causes,
