@@ -1,5 +1,61 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Live-event accuracy fix, part 2: applied the backfill and found a second live bug -- 7 Dec 2026
+
+Continuing the 5 Dec diagnosis above. Backed up `snapmatch.db` (WAL checkpointed first, so
+the backup is not missing in-flight writes) before touching anything live.
+
+**1. Ran `python -m app.tools.rescan_faces` for real** (dry-run first). 405 photos, 3,070
+faces updated, 0 unpaired, 0 failed. Every face's `height_px` is now a real measured value
+(71-1,155px, mean 245px) instead of the placeholder 0 that made the quality gate a no-op.
+At the current `SNAP_MIN_FACE_PX=40` default this changed nothing numerically (every
+measured face clears 40px easily) -- the real value of this run is that the gate now
+*works* for any face that does come in small, and `det_score`/`sharpness` are measured too
+if those gates are ever turned on.
+
+**2. Found the maybe-band fix (54372d8) had not actually taken effect on the live event.**
+The fix changes `update_settings` to recompute `maybe_threshold` on every save, but the
+live event's row was never re-saved since the fix landed -- it was still sitting at the
+stale `maybe_threshold=0.60` from before the bug was found, with `match_threshold=0.43`.
+Applied the exact formula the fixed code uses directly to the stored row
+(`min(0.75, match_threshold + maybe_gap)` = 0.48), then ran `rematch_event` to reconcile
+stored matches against the corrected band. The event's `maybe` pool dropped from 814 to
+350 rows; `strong` matches (562) were unaffected, and no guest's own "Me"/"Not me" decision
+was touched (`_reconcile` never deletes a `confirmed` or `hidden` row). Lesson for next
+time: a fix to a *default/derived* value never retroactively applies to already-written
+rows -- check for this specifically whenever a settings-derived column changes.
+
+**3. New diagnostic: `scripts/threshold_sweep.py`.** Reruns the real
+`app.matching._desired_matches` across a range of thresholds and reports each guest's
+match count at each one, so a collapsing guest (threshold-driven noise) is visible next to
+a flat one (a real, stable match set) without guessing. Re-ran the 5 Dec stability analysis
+with the quality-gate backfill now in place:
+
+| threshold | g8 | g2 | g3 | g7 | g5 | g6 | g1 | g4 | total |
+|-----------|----|----|----|----|----|----|----|----|-------|
+| 0.55 | 250 | 241 | 232 | 130 | 95 | 16 | 12 | 4 | 980 |
+| 0.50 | 192 | 229 | 217 | 116 | 92 | 11 | 11 | 2 | 870 |
+| 0.45 | 147 | 195 | 151 | 90 | 90 | 9 | 11 | 1 | 694 |
+| 0.42 | 136 | 145 | 23 | 81 | 90 | 9 | 6 | 1 | 491 |
+| 0.40 | 133 | 92 | 1 | 81 | 90 | 9 | 0 | 1 | 407 |
+| 0.35 | 125 | 6 | 0 | 81 | 90 | 7 | 0 | 1 | 310 |
+
+g5 and g7 are flat (90 and 81) across the whole sweep, same plateau pattern as 5 Dec's
+g5 -- real, stable match sets. g2 and g3 collapse to near-zero by 0.40-0.35, confirming 5
+Dec's finding that they were threshold noise, not real matches. g1 collapses to 0 exactly
+at 0.40, which could be a real but weak guest losing legitimate matches rather than noise
+-- worth asking the organiser about specifically if 0.40 or tighter is chosen. **g6 and g4**
+are small and roughly stable. **g8 is new since 5 Dec's 6-guest analysis and does not fit
+either pattern**: 125 matches even at 0.35, the tightest threshold tested -- far higher
+than any other guest's floor. That is either a genuinely very-photographed person, or a
+selfie/vector problem making g8 match broadly; the sweep alone cannot tell which, and it
+needs the organiser's eyes on g8's actual gallery before anything is concluded.
+
+**Not changed: the event's `match_threshold` itself** (still 0.43), for the same reason as
+5 Dec: this data shows which guests are *unstable*, not who is actually in which photo --
+that is the organiser's call to make, not a number to pick from a stability plot alone.
+
+## Why guests were seeing misclassified photos -- diagnosed 5 Dec 2026
 ## Why guests were seeing misclassified photos -- diagnosed 5 Dec 2026
 Vijay reported a lot of wrong photos in galleries. Diagnosed against the live
 event (420 photos, 3,070 faces, 6 guests) rather than guessed at. Four causes,
