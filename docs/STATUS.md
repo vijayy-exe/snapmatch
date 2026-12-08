@@ -24,11 +24,13 @@ before importing `app.launcher`. All runaway processes were killed by hand
 **Then chased what looked like a second bug and wasn't one.** `POST
 /dashboard/stop` appeared to leave the process running indefinitely. Added
 temporary `print(..., file=sys.stderr, flush=True)` diagnostics (plain `log.info`
-calls from `app.launcher`'s own logger never appeared in the frozen binary's
-output at all -- its logger has no handler wired to the console in this build,
-unlike uvicorn's own loggers, which do print; worth fixing properly as a T12
-follow-up so the packaged app's own log lines are visible, not just the HTTP
-access log). The diagnostics showed the stop route was never actually reached:
+calls from `app.launcher`'s own logger never appeared in the output at all --
+confirmed afterward in dev mode too, so this is **not** frozen-specific as first
+guessed below: nothing in the codebase ever calls `logging.basicConfig()`, so
+Python's last-resort handler silently drops anything below WARNING on every
+`snapmatch.*` logger; only uvicorn's own loggers show, because `uvicorn.Config`
+wires those up itself. Fixed properly right after, see below). The diagnostics
+showed the stop route was never actually reached:
 every test had been run against a freshly created, isolated data dir with no
 organiser account yet, so `current_organiser` was redirecting (also a 303,
 indistinguishable in a plain status-code check from the real "stopping" redirect)
@@ -46,10 +48,21 @@ print inside the route) rather than trusting the HTTP status code alone.
 reachable from the in-process TestClient, which is exactly why it needed a real
 frozen-binary run to find).
 
+**Follow-up fixed same session**: `app.launcher.run()` now calls
+`logging.basicConfig(level=logging.INFO, ...)` before `asyncio.run(_serve())`, so
+`snapmatch.launcher`/`migrate`/`tunnel`/`keepawake` log lines are visible in both
+`python -m app.launcher` and the frozen binary's console -- verified directly in
+both (grepped the real output for "step 1/6" after the fix, found it; confirmed
+it was absent before). Deliberately left `app/run.py` untouched even though it
+has the exact same gap: that file is what the live wedding event starts with
+today, and docs/STATUS.md's own stated rule for this task is that nothing about
+how it runs should change as a side effect of packaging work, even a
+log-visibility improvement with no behavioural effect on matching/timing.
+`pytest -q`: 156 passed, 4 skipped, unchanged (no test calls `run()` directly).
+
 **Still not done** (unchanged from 7 Dec, each a separate follow-up): dynamic
 port picking, the in-browser start page, GitHub Actions CI builds,
-`THIRD_PARTY_NOTICES.txt`, the unsigned-app install guide, and now also wiring
-`app.launcher`'s own logger to a visible handler in the frozen build.
+`THIRD_PARTY_NOTICES.txt`, the unsigned-app install guide.
 
 ## T12 Packaging, started: the launcher (not yet the PyInstaller build itself) -- 7 Dec 2026
 

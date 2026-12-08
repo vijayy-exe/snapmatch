@@ -93,6 +93,15 @@ async def _serve() -> None:
 
 
 def run() -> None:
+    # Without this, "snapmatch.*" loggers (launcher's own step messages, migrate's
+    # backup path, tunnel's status) are silently dropped by logging's last-resort
+    # WARNING-only handler -- found by testing the frozen build's actual console
+    # output, not by reading the code: only uvicorn's own loggers are visible by
+    # default, since uvicorn.Config wires those up itself. A packaged app with no
+    # terminal still needs this for crash logs to be useful, and it is the only
+    # window into what's happening until the in-browser start page (docs/15,
+    # still a follow-up) replaces the console.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     asyncio.run(_serve())
 
 
