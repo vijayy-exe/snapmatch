@@ -103,6 +103,12 @@ class Settings:
         # tunnel's own (changing) trycloudflare.com address is used directly.
         self.relay_url = _env("SNAP_RELAY_URL", "").rstrip("/")
         self.start_tunnel = _env("SNAP_START_TUNNEL", "1") == "1"
+        # app.launcher only (docs/15 step 7, "open the dashboard in the default
+        # browser"). Found missing, not previously a setting at all, while
+        # testing the launcher by hand with a real webbrowser.open() firing on
+        # every single run -- added so a real end-to-end test doesn't have to
+        # keep opening real browser tabs.
+        self.open_browser = _env("SNAP_OPEN_BROWSER", "1") == "1"
         # cloudflared's own metrics/readiness server, pinned so the tunnel
         # manager can ask it (over localhost) whether the tunnel connection is
         # actually up -- see app/tunnel.py's _healthy().

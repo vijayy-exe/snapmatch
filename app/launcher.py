@@ -9,25 +9,21 @@ the live wedding event runs today): `app.run` stays exactly as it is so nothing 
 how the live event starts changes as a side effect of building this. A PyInstaller
 build's entry point is this module, not `app.run`.
 
-What docs/15's step list asks for and is *not* done here yet, each a separate,
+What docs/15's step list asks for and is *not* done here yet, a separate,
 larger piece of work: picking two free ports dynamically (step 2 -- the current
 config's fixed guest/admin ports are also baked into QR codes, the relay
 registration, and signed-URL generation elsewhere, so changing this needs care
-beyond this task); the in-browser "small start page" showing live step progress
-(steps 1-6 currently just log to the console, which is enough for a terminal but
-not for a packaged app with no terminal visible); the PyInstaller spec file and
-GitHub Actions CI builds themselves. All left as follow-ups, not silently dropped.
+beyond this task).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-import threading
 import webbrowser
 
 import uvicorn
 
-from . import keepawake, lifecycle, migrate, pool, tunnel
+from . import bootpage, keepawake, lifecycle, migrate, pool, tunnel
 from .admin.app import app as admin_app
 from .config import settings
 from .guest.app import app as guest_app
@@ -37,11 +33,26 @@ log = logging.getLogger("snapmatch.launcher")
 
 
 async def _serve() -> None:
+    admin_url = f"http://127.0.0.1:{settings.admin_port}"
+
+    # The in-browser start page (docs/15: "shows each step in a small start page
+    # in the browser") -- a separate, throwaway app on the real admin port (see
+    # app/bootpage.py's docstring for why this can't just be a route on
+    # admin_app itself). Opens the browser immediately rather than waiting for
+    # the real dashboard to exist, since there is now always something there to
+    # look at straight away.
+    boot = bootpage.BootPageServer(host="127.0.0.1", port=settings.admin_port)
+    await boot.start()
+    if settings.open_browser:
+        webbrowser.open(admin_url)
+
+    bootpage.set_step(1, "Backing up and migrating the database")
     log.info("step 1/6: backing up and migrating the database")
     backup_path = migrate.migrate_with_backup()
     if backup_path:
         log.info("pre-migration backup: %s", backup_path)
 
+    bootpage.set_step(2, "Warming the face pool")
     log.info("step 2/6: warming the face pool")
     pool.warm()
 
@@ -49,15 +60,28 @@ async def _serve() -> None:
     if worker:
         worker.start()
 
+    bootpage.set_step(3, "Keeping the laptop awake")
     log.info("step 3/6: keeping the laptop awake")
     keepawake.start()
 
+    bootpage.set_step(4, "Starting the tunnel")
     log.info("step 4/6: starting the tunnel")
     tunnel_manager = None
     if settings.start_tunnel:
         tunnel_manager = tunnel.TunnelManager()
         tunnel.set_active_manager(tunnel_manager)
         tunnel_manager.start()
+
+    bootpage.set_step(5, "Opening the dashboard")
+    log.info("step 5/6: stopping the start page, opening %s for real", admin_url)
+    # Hand the admin port over from the start page to the real app. The browser
+    # tab left open on the start page's own 1s auto-refresh lands on the real
+    # app's `/` a moment later (which already redirects to /setup or
+    # /dashboard) -- no explicit redirect needed, the port handoff is the
+    # signal. A brief window here where the port answers neither server is a
+    # known, accepted rough edge (one failed auto-refresh at worst, recovered
+    # by the next one a second later), not engineered away for this beta.
+    await boot.stop()
 
     guest_config = uvicorn.Config(guest_app, host=settings.guest_host, port=settings.guest_port, log_level="info")
     admin_config = uvicorn.Config(admin_app, host="127.0.0.1", port=settings.admin_port, log_level="info")
@@ -70,13 +94,6 @@ async def _serve() -> None:
         admin_server.should_exit = True
 
     lifecycle.register_stop_handler(stop_both)
-
-    admin_url = f"http://127.0.0.1:{settings.admin_port}"
-    log.info("step 5/6: opening %s", admin_url)
-    # Give uvicorn a moment to actually be listening before the browser tries to
-    # connect, rather than racing it -- a failed first load is confusing in a
-    # packaged app with no terminal to show "connection refused" context for.
-    threading.Timer(1.5, lambda: webbrowser.open(admin_url)).start()
 
     log.info("step 6/6: serving guest (%s) and admin (%s)", settings.guest_port, settings.admin_port)
     try:

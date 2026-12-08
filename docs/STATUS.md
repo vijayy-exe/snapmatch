@@ -1,5 +1,60 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T12 Packaging, continued: the in-browser start page -- 8 Dec 2026
+
+The last unstarted piece of docs/15's step list: steps 1-6 (migrate, warm the
+pool, keep-awake, tunnel) only ever logged to a console, invisible once that
+console is replaced by the start page as the primary feedback surface.
+
+**The obvious design -- add a route to `app.admin.app` -- doesn't work.**
+`admin_app`'s own lifespan calls `init_db()` unconditionally, which raises on a
+pre-migration database (real schema drift, not a bug). Starting `admin_server`
+before migration finishes would crash the whole process; waiting until after
+means the admin app can't show migration's own progress. Solved with a
+**separate, throwaway ASGI app** (`app/bootpage.py`, new): a tiny ad-hoc ASGI
+page bound to the real admin port, serving one auto-refreshing (`<meta
+http-equiv="refresh">`, no JS needed) progress page while steps 1-4 run, then
+stopped and handed off to the real `admin_server` on the exact same port --
+the port handoff *is* the redirect, since the real app's own `/` already
+redirects to `/setup` or `/dashboard`. `app/launcher.py` now opens the browser
+immediately (to the boot page) instead of waiting until step 5, and updates
+`bootpage.set_step()` at each step. **Zero changes to `app/admin/app.py` or
+`app/guest/app.py`** -- both stay completely unaware this module exists, so
+nothing about `python -m app.run` (what the live wedding event runs) changes.
+
+**Found a real, unrelated bug while building this**: `SNAP_OPEN_BROWSER=0`,
+used in every manual test today assuming it suppressed `webbrowser.open()`,
+was never an actual setting -- `app/config.py` never read it. Every hand-test
+run today really did call a real `webbrowser.open()` against this laptop's
+real browser (harmless since each target URL was already dead by the time
+anything would have loaded, but still a real gap). Added
+`settings.open_browser` (`SNAP_OPEN_BROWSER`, default on) for real this time,
+and `app.launcher` now actually checks it before opening anything.
+
+**Test isolation lesson from writing this task's own test**: a port-reuse
+check (`s.bind()` on the just-freed boot-page port, proving the handoff is
+safe) failed intermittently with "Address already in use" in isolation but
+not in the full suite. Verified against a real `python -m app.launcher` run
+first, twice (source and the rebuilt frozen binary), before trusting either
+result -- the real handoff works both times (boot page visible at t+1s,
+real admin app answering 200 by t+7s). The test's raw `socket.bind()` check
+was stricter than reality: it didn't set `SO_REUSEADDR`, which asyncio's own
+server sockets set by default, so it could trip on a TIME_WAIT leftover the
+real code never hits. Fixed the test to set `SO_REUSEADDR` too, matching what
+the production code actually relies on, rather than loosening or deleting the
+check.
+
+New tests: `tests/test_bootpage.py` (3) -- step state updates, the page
+escapes its label (XSS-shaped, even though today's labels are all hardcoded),
+and a real bind/serve/stop/port-reuse round trip, run 3x in a row to confirm
+it isn't flaky after the `SO_REUSEADDR` fix. `pytest -q`: 164 passed, 4
+skipped, run twice in a row.
+
+This closes out every item in docs/15's one-click-start step list except
+dynamic port picking, which stays a deliberate follow-up -- it touches QR
+codes, relay registration, and signed URLs elsewhere, genuinely different
+risk profile from anything else done today.
+
 ## T12 Packaging, continued: GitHub Actions build workflow -- 8 Dec 2026
 
 `.github/workflows/package.yml` (new): builds the unsigned beta app on
