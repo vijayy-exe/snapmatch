@@ -14,3 +14,5 @@ tests/fixtures/
 relay/node_modules/
 relay/.wrangler/
 relay/dist/
+/build/
+/dist/

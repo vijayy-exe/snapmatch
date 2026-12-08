@@ -1,5 +1,56 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T12 Packaging, continued: PyInstaller build, real frozen-binary testing -- 8 Dec 2026
+
+Picked up where 7 Dec left off: `launcher.spec` and `pyinstaller_entry.py` existed
+as uncommitted files, and `dist/SnapMatch/SnapMatch` (a real arm64 Mach-O, built
+that session) was sitting there untested against real data. Ran it for real with
+an isolated `SNAP_DATA_DIR` and `SNAP_START_TUNNEL=0` (never touching the live
+wedding database or its relay registration) rather than trusting the build
+succeeded just because PyInstaller exited 0.
+
+**Found a real fork bomb, not caught by any test.** The frozen binary spawned 80+
+runaway processes within 6 seconds and never opened the guest/admin ports.
+Root cause: `pyinstaller_entry.py` had no `multiprocessing.freeze_support()`. On
+`spawn` (macOS/Windows's default start method), every child process the face pool
+creates re-executes the *entire* frozen binary from the top; without
+`freeze_support()`, that child lands on `if __name__ == "__main__":` again (always
+true for a frozen entry script) and calls `run()` again, which warms its own pool
+and spawns its own children -- unbounded recursive forking. Fixed by adding
+`multiprocessing.freeze_support()` as the first line inside the `__main__` guard,
+before importing `app.launcher`. All runaway processes were killed by hand
+(`pkill -9`) before rebuilding; none were from the live event.
+
+**Then chased what looked like a second bug and wasn't one.** `POST
+/dashboard/stop` appeared to leave the process running indefinitely. Added
+temporary `print(..., file=sys.stderr, flush=True)` diagnostics (plain `log.info`
+calls from `app.launcher`'s own logger never appeared in the frozen binary's
+output at all -- its logger has no handler wired to the console in this build,
+unlike uvicorn's own loggers, which do print; worth fixing properly as a T12
+follow-up so the packaged app's own log lines are visible, not just the HTTP
+access log). The diagnostics showed the stop route was never actually reached:
+every test had been run against a freshly created, isolated data dir with no
+organiser account yet, so `current_organiser` was redirecting (also a 303,
+indistinguishable in a plain status-code check from the real "stopping" redirect)
+before the route body ran. Completed `/setup` first, then retried: `should_exit`
+was set on both servers, the full finally block ran end to end (worker, tunnel,
+keepawake, face pool all stopped), and the process exited completely -- confirmed
+with `ps` finding nothing, in a loop over 70+ seconds, not just a one-off check.
+All diagnostic prints were removed afterward; `git diff` on `app/launcher.py` and
+`app/admin/app.py` is clean. **Lesson**: a same-status-code redirect from an auth
+dependency can look identical to a feature's own "success" redirect in a quick
+curl check -- always confirm which route body actually ran (here, by adding a
+print inside the route) rather than trusting the HTTP status code alone.
+
+`pytest -q`: 156 passed, 4 skipped, unchanged by any of this (none of it is
+reachable from the in-process TestClient, which is exactly why it needed a real
+frozen-binary run to find).
+
+**Still not done** (unchanged from 7 Dec, each a separate follow-up): dynamic
+port picking, the in-browser start page, GitHub Actions CI builds,
+`THIRD_PARTY_NOTICES.txt`, the unsigned-app install guide, and now also wiring
+`app.launcher`'s own logger to a visible handler in the frozen build.
+
 ## T12 Packaging, started: the launcher (not yet the PyInstaller build itself) -- 7 Dec 2026
 
 Both Phase 1 user-blocked items (T10 data, T11 venue/phone tests) are still waiting on
