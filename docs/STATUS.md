@@ -1,5 +1,31 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T12 Packaging, continued: GitHub Actions build workflow -- 8 Dec 2026
+
+`.github/workflows/package.yml` (new): builds the unsigned beta app on
+`macos-14` (Apple silicon, docs/15's priority-1 platform) and `windows-latest`
+on every push of a `v*` tag, or on demand (`workflow_dispatch`). Each job:
+installs `requirements.txt`, installs PyInstaller pinned to **6.22.3** (the
+exact version this spec has actually been built and hand-verified against
+locally all day, not a loose `latest`), fetches the face models and
+`cloudflared` binary the same way a human would (`scripts/fetch_models.py`,
+`scripts/fetch_cloudflared.py`), runs `pytest -q` as a gate before spending
+time on a build that would otherwise just fail differently inside PyInstaller,
+then runs `pyinstaller launcher.spec --noconfirm` and uploads the result
+(`SnapMatch.app` on macOS, the `dist/SnapMatch/` folder on Windows) as a
+workflow artifact. Publishes nothing yet -- no GitHub Release, no update feed
+(docs/15 "Updates" is separate, later work); this only proves the build
+succeeds per OS and gives Vijay something to download and try.
+
+**Honestly unverified**: this machine has no way to trigger an actual GitHub
+Actions run, so nothing above has been watched execute for real, unlike every
+other T12 piece today. The macOS leg mirrors exactly what was hand-verified
+locally all day (same OS family, same pyinstaller version, same scripts), so
+it's the lower-risk half. The `windows-latest` leg is the one actually worth
+watching closely on its first real run -- `dlib-bin`'s prebuilt-wheel claim and
+the Windows-specific code paths in `app/keepawake.py`/`app/tunnel.py` have
+never been exercised by anything in this session.
+
 ## T12 Packaging, continued: PyInstaller build, real frozen-binary testing -- 8 Dec 2026
 
 Picked up where 7 Dec left off: `launcher.spec` and `pyinstaller_entry.py` existed
@@ -61,7 +87,7 @@ log-visibility improvement with no behavioural effect on matching/timing.
 `pytest -q`: 156 passed, 4 skipped, unchanged (no test calls `run()` directly).
 
 **Still not done** (unchanged from 7 Dec, each a separate follow-up): dynamic
-port picking, the in-browser start page, GitHub Actions CI builds.
+port picking, the in-browser start page.
 
 ## T12 Packaging, continued: a real macOS .app bundle, and docs/INSTALL.md -- 8 Dec 2026
 

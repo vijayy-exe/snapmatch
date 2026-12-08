@@ -1,0 +1,79 @@
+name: Package
+
+# T12 (docs/15 "Packaging": "PyInstaller, one folder mode, built per OS on GitHub
+# Actions runners (macos and windows)"). Builds the unsigned beta app for both
+# target platforms and uploads each as a workflow artifact -- nothing here
+# publishes a release yet (no GitHub Releases entry, no auto-update feed; docs/15's
+# "Updates" section is a separate, later piece of work).
+#
+# Not hand-verified by an actual GitHub Actions run as of 8 Dec 2026 (this
+# machine has no way to trigger one) -- written against the exact steps that
+# work locally on macOS (same pyinstaller version, same scripts), but the
+# windows-latest leg in particular should be watched closely the first time it
+# actually runs. See docs/STATUS.md's "T12 Packaging" sections for what has and
+# hasn't been hand-verified so far.
+
+on:
+  workflow_dispatch: {}
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14          # Apple silicon runner (docs/15 priority 1 platform)
+            artifact: SnapMatch-macos-arm64
+          - os: windows-latest    # x64 (docs/15 priority 1 platform)
+            artifact: SnapMatch-windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install app dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install PyInstaller
+        # Pinned to the exact version this spec was built and hand-verified
+        # against locally (macOS arm64, 8 Dec 2026) -- not in requirements.txt,
+        # since it's a packaging-only tool, never imported by app/ at runtime.
+        run: pip install pyinstaller==6.22.3
+
+      - name: Fetch face models
+        run: python scripts/fetch_models.py
+
+      - name: Fetch cloudflared binary
+        run: python scripts/fetch_cloudflared.py
+
+      - name: Run tests
+        # Catches a dependency or platform regression before spending time on a
+        # build that would just fail differently, later, inside PyInstaller.
+        run: pytest -q
+
+      - name: Build with PyInstaller
+        run: pyinstaller launcher.spec --noconfirm
+
+      - name: Upload build artifact (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/SnapMatch.app
+          if-no-files-found: error
+
+      - name: Upload build artifact (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/SnapMatch
+          if-no-files-found: error
