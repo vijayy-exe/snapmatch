@@ -61,8 +61,46 @@ log-visibility improvement with no behavioural effect on matching/timing.
 `pytest -q`: 156 passed, 4 skipped, unchanged (no test calls `run()` directly).
 
 **Still not done** (unchanged from 7 Dec, each a separate follow-up): dynamic
-port picking, the in-browser start page, GitHub Actions CI builds,
-`THIRD_PARTY_NOTICES.txt`, the unsigned-app install guide.
+port picking, the in-browser start page, GitHub Actions CI builds, the
+unsigned-app install guide.
+
+## T12 Packaging, continued: THIRD_PARTY_NOTICES.txt -- 8 Dec 2026
+
+`scripts/generate_third_party_notices.py` (new): walks every distribution
+installed in the venv (`importlib.metadata.distributions()` -- the real
+dependency closure requirements.txt resolves to, not a hand-typed guess),
+excludes a small `DEV_ONLY` set that genuinely never reaches the frozen app
+(pytest, playwright, httpx/httpcore, pyinstaller and its own build tooling,
+pip/setuptools), and for everything left pulls the actual licence file out of
+that package's own dist-info -- never paraphrased text, per
+[[deliverable-style]]'s "no invented facts" extended here to legal text. Appends
+cloudflared's Apache 2.0 notice and the already-vendored static asset licences
+(`app/static/vendor/htmx-LICENSE.txt`, `icons-LICENSE.txt`, the three `OFL-*.txt`
+font licences).
+
+**Caught a real gap in my own first guess at which packages to include.** Before
+writing the script, I drafted a hand-picked list of "obviously real" runtime
+dependencies and was about to exclude PyYAML and opentelemetry-api as unused.
+Checked `dist/SnapMatch/_internal` from the 7 Dec build first instead of trusting
+that guess, and both packages' dist-info directories are physically there --
+genuinely bundled, almost certainly as an indirect dependency somewhere in the
+fastapi/pydantic/starlette chain. That's exactly the kind of omission a
+hand-maintained list would make silently; the enumerate-and-exclude approach the
+script actually uses doesn't have this failure mode, since anything not
+explicitly denylisted is included by default.
+
+`launcher.spec` now runs the generator as a subprocess at the top of the spec
+(so a failure there fails the build loudly, not a silently-skipped step) and adds
+`THIRD_PARTY_NOTICES.txt` to `datas`. Verified in the real rebuilt frozen binary:
+`dist/SnapMatch/_internal/THIRD_PARTY_NOTICES.txt` exists (227,578 bytes), and
+the full migrate -> warm -> serve -> setup -> stop cycle still runs clean (4
+processes while running, 0 after Stop), same as the two previous 8 Dec checks.
+
+New tests (`tests/test_third_party_notices.py`, 5): known runtime deps present,
+dev-only tooling absent (checked against real section headers, not a bare
+substring match), every vendored static licence file actually exists on disk,
+no package silently falls back to the "licence not declared" placeholder today,
+cloudflared's notice is present. `pytest -q`: 161 passed, 4 skipped.
 
 ## T12 Packaging, started: the launcher (not yet the PyInstaller build itself) -- 7 Dec 2026
 

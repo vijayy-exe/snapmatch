@@ -8,12 +8,22 @@
 # Output: dist/SnapMatch/SnapMatch (+ dist/SnapMatch/_internal/...)
 #
 # Not yet done (T12 follow-up): a GitHub Actions workflow running this per-OS,
-# THIRD_PARTY_NOTICES.txt generation, code-signing/notarization steps (deliberately
-# skipped under the zero-cost rule -- docs/15 ships unsigned for the beta).
+# code-signing/notarization steps (deliberately skipped under the zero-cost rule --
+# docs/15 ships unsigned for the beta).
+
+import subprocess
+import sys
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 block_cipher = None
+
+# Regenerate from the *current* venv every build (docs/15: "generated at build
+# time listing every bundled licence") -- a stale committed copy would silently
+# drift from whatever requirements.txt actually resolves to on the next
+# `pip install`. Run in-process (not import it directly) so a failure here is a
+# build failure, not a silently-skipped step.
+subprocess.run([sys.executable, "scripts/generate_third_party_notices.py"], check=True)
 
 datas = [
     ("app/templates", "app/templates"),
@@ -23,6 +33,7 @@ datas = [
     ("bin", "bin"),
     ("migrations", "migrations"),
     ("alembic.ini", "."),
+    ("THIRD_PARTY_NOTICES.txt", "."),
 ]
 datas += collect_data_files("dlib")
 
