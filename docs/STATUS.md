@@ -61,8 +61,46 @@ log-visibility improvement with no behavioural effect on matching/timing.
 `pytest -q`: 156 passed, 4 skipped, unchanged (no test calls `run()` directly).
 
 **Still not done** (unchanged from 7 Dec, each a separate follow-up): dynamic
-port picking, the in-browser start page, GitHub Actions CI builds, the
-unsigned-app install guide.
+port picking, the in-browser start page, GitHub Actions CI builds.
+
+## T12 Packaging, continued: a real macOS .app bundle, and docs/INSTALL.md -- 8 Dec 2026
+
+The spec only produced `dist/SnapMatch/SnapMatch` (a bare one-folder build) --
+no `.app` at all, so there was nothing for Gatekeeper's "Open Anyway" flow
+(docs/15's whole reason for needing an install guide) to actually apply to.
+Added a `BUNDLE()` step to `launcher.spec`, macOS-only (guarded on
+`sys.platform == "darwin"`), wrapping the same `COLLECT` output into
+`dist/SnapMatch.app`.
+
+**First build failed signing** with "resource fork, Finder information, or
+similar detritus not allowed" from `codesign --deep`. Root cause, found by
+walking the bundle for extended attributes rather than guessing: two source
+templates (`app/templates/message.html`, `app/templates/privacy.html`) carried
+a stray `com.apple.quarantine` xattr (unrelated to this task -- looks like it
+was picked up from however those files were written at some point) that got
+copied into the bundle and tripped codesign's detritus check. Fixed with
+`xattr -c` on both files (not a code change, not visible in `git diff` since
+git doesn't track xattrs); rebuilt clean.
+
+**Verified for real, not assumed**: `codesign -dv` shows a valid ad-hoc
+signature (`flags=0x2(adhoc)`); `spctl -a -t exec` correctly reports
+`rejected` -- i.e. Gatekeeper really would block a downloaded copy of this
+exact build, confirming the install guide's "Open Anyway" steps are the real
+necessary path, not a guess. `open dist/SnapMatch.app` (with isolated
+`SNAP_DATA_DIR`, tunnel disabled) ran the full migrate/warm/serve cycle, and
+`/dashboard/stop` after `/setup` brought it down to zero processes, same as
+the two previous 8 Dec checks on the bare executable.
+
+**`docs/INSTALL.md` (new)**: macOS steps written against this actually-built
+and actually-rejected `.app` (not copied from generic Gatekeeper docs).
+Windows steps are written from Microsoft's own published SmartScreen wording,
+explicitly flagged as **not yet hand-verified** -- no Windows build exists at
+all yet (GitHub Actions CI is still the follow-up that would produce one), and
+the guide says so plainly rather than implying it was tested. A "what's not
+built yet" section lists the missing `.dmg`/Inno Setup installer and signing,
+so this doesn't read as more finished than it is.
+
+`pytest -q`: 161 passed, 4 skipped, unchanged.
 
 ## T12 Packaging, continued: THIRD_PARTY_NOTICES.txt -- 8 Dec 2026
 

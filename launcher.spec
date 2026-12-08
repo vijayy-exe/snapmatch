@@ -5,11 +5,16 @@
 # Build (macOS arm64, this machine):
 #   source .venv/bin/activate
 #   pyinstaller launcher.spec --noconfirm
-# Output: dist/SnapMatch/SnapMatch (+ dist/SnapMatch/_internal/...)
+# Output (macOS): dist/SnapMatch/SnapMatch (+ _internal/...), AND dist/SnapMatch.app
+#   -- the .app is what docs/INSTALL.md's Gatekeeper steps are written against;
+#   the bare dist/SnapMatch/ folder still works too (same COLLECT output), it just
+#   has no Gatekeeper "Open Anyway" flow since Finder only applies that to .app
+#   bundles, not loose executables.
+# Output (other OSes): dist/SnapMatch/ only -- BUNDLE() is a macOS-only concept.
 #
 # Not yet done (T12 follow-up): a GitHub Actions workflow running this per-OS,
 # code-signing/notarization steps (deliberately skipped under the zero-cost rule --
-# docs/15 ships unsigned for the beta).
+# docs/15 ships unsigned for the beta), the Windows Inno Setup installer.
 
 import subprocess
 import sys
@@ -70,3 +75,15 @@ coll = COLLECT(
     a.datas,
     name="SnapMatch",
 )
+
+if sys.platform == "darwin":
+    # No bundle_identifier/icon/signing -- zero-cost beta ships unsigned (docs/15).
+    # console=True on the inner EXE means double-clicking this .app opens Terminal
+    # to show the real startup/shutdown output, same as running the bare
+    # executable would -- intentional until the in-browser start page (T12
+    # follow-up) replaces the console as the primary feedback surface.
+    app = BUNDLE(
+        coll,
+        name="SnapMatch.app",
+        bundle_identifier="com.snapmatch.launcher",
+    )
