@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -12,7 +13,12 @@ OLD_REVISION = "87d9d1243168"  # baseline: v1 draft schema
 def _alembic(args: list[str], data_dir: Path) -> None:
     env = {"SNAP_DATA_DIR": str(data_dir), "SNAP_DATABASE_URL": f"sqlite:///{data_dir / 'snapmatch.db'}",
           "PATH": __import__("os").environ["PATH"]}
-    subprocess.run(["alembic", *args], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+    # Run alembic through the interpreter running the tests, not a bare `alembic` on PATH:
+    # the latter only resolves when the venv happens to be activated, so the same code
+    # passed under `source .venv/bin/activate && pytest` and failed under
+    # `.venv/bin/python -m pytest`.
+    subprocess.run([sys.executable, "-m", "alembic", *args],
+                   cwd=ROOT, env=env, check=True, capture_output=True, text=True)
 
 
 def test_migration_from_old_database_preserves_data(tmp_path):

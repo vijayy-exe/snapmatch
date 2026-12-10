@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -27,13 +28,17 @@ OLD_REVISION = "87d9d1243168"  # same v1-draft baseline test_migrations.py seeds
 def _run(code: str, data_dir: Path) -> None:
     env = {**os.environ, "SNAP_DATA_DIR": str(data_dir),
            "SNAP_DATABASE_URL": f"sqlite:///{data_dir / 'snapmatch.db'}"}
-    subprocess.run(["python", "-c", code], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+    subprocess.run([sys.executable, "-c", code],
+                   cwd=ROOT, env=env, check=True, capture_output=True, text=True)
 
 
 def _alembic(args: list[str], data_dir: Path) -> None:
     env = {**os.environ, "SNAP_DATA_DIR": str(data_dir),
            "SNAP_DATABASE_URL": f"sqlite:///{data_dir / 'snapmatch.db'}"}
-    subprocess.run(["alembic", *args], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+    # See tests/test_migrations.py: invoke alembic through the running interpreter so the
+    # suite does not depend on whether the venv is activated.
+    subprocess.run([sys.executable, "-m", "alembic", *args],
+                   cwd=ROOT, env=env, check=True, capture_output=True, text=True)
 
 
 @pytest.fixture()
