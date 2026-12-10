@@ -112,6 +112,21 @@ def test_share_kit_pages_render(admin_client):
         assert resp.status_code == 200
 
 
+def test_poster_and_cards_show_a_tamil_invite_line_only_when_enabled(db, admin_client):
+    # docs/13 O8: "invite line in English and Tamil" -- only when the event has
+    # Tamil turned on (O3 "Guests" section), not unconditionally.
+    event_id = _setup_event(admin_client)
+    for path in ("poster", "cards"):
+        resp = admin_client.get(f"/dashboard/events/{event_id}/{path}")
+        assert "செல்ஃபி" not in resp.text
+
+    admin_client.post(f"/dashboard/events/{event_id}/settings",
+                      data={"name": "Priya and Arjun", "event_date": "", "tamil_enabled": "on"})
+    for path in ("poster", "cards"):
+        resp = admin_client.get(f"/dashboard/events/{event_id}/{path}")
+        assert "செல்ஃபி" in resp.text
+
+
 def test_guests_page_counts_and_zero_match_line(db, admin_client):
     """Guards the grouped-count query that replaced an N+1 over guest.matches
     (243ms -> 13ms at 150 guests / 28k matches). Correctness, not speed: the

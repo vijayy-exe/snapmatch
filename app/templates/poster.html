@@ -32,6 +32,9 @@
     <li>Take a selfie -- we find every photo you're in</li>
     <li>Your gallery updates itself as more photos arrive</li>
   </ol>
+  {% if event.tamil_enabled %}
+  <div class="sub" style="margin-top:4mm;margin-bottom:0">QR-ஐ ஸ்கேன் செய்து, செல்ஃபி எடுத்து உங்கள் படங்களைப் பெறுங்கள்</div>
+  {% endif %}
   <div class="url">{{ guest_url }}</div>
   <p class="noprint"><button onclick="window.print()">Print</button></p>
 </div>

@@ -149,3 +149,17 @@ def test_g1_event_closed_shows_banner(db, live_guest_server, page):
     url = _event_url(db, live_guest_server, guests_open=False)
     page.goto(url, wait_until="networkidle")
     assert "no longer taking new guests" in page.inner_text("body")
+
+
+def test_g1_tamil_toggle_renders_real_tamil_text(db, live_guest_server, page):
+    # T17: a real browser, not just the key-parity/placeholder checks in
+    # tests/test_i18n.py -- catches anything only visible once the JSON actually
+    # reaches the page and data-i18n spans get filled (mis-escaped quotes, a stray
+    # literal {placeholder}, the toggle button itself not being wired up).
+    url = _event_url(db, live_guest_server, tamil_enabled=True)
+    page.goto(url, wait_until="networkidle")
+    assert "Take a selfie" in page.inner_text("body")
+    page.click('[data-lang="ta"]')
+    body_text = page.inner_text("body")
+    assert "செல்ஃபி எடுங்கள்" in body_text
+    assert "Take a selfie" not in body_text  # toggle actually switched, not just appended

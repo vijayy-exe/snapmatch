@@ -1,5 +1,38 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T17 Tamil -- 10 Dec 2026
+
+`app/i18n/ta.json` had 90+ keys, every one still the English placeholder
+text (`_todo: "Machine/placeholder only -- every value below is still
+English"`). All filled in with real Tamil now -- plain, short register to
+match the English (CLAUDE.md "UI and email text: plain, short English. No
+jargon."), common loanwords kept as-is where that's how people actually say
+them (செல்ஃபி for "selfie"), brand names (WhatsApp, iPhone, Android, Chrome,
+Safari) left untranslated on purpose.
+
+**Honest limit, same as BUILD_PLAN T17 always said**: this is a translation
+pass by Claude, not a native Tamil speaker -- `ta.json`'s own `_todo` note
+now says so explicitly and still asks for a native-speaker review before
+the wedding, especially the two longest sentences
+(`g1_privacy_notice`, `g8_delete_body`) where register matters most.
+
+**New tests** (`tests/test_i18n.py`): `en.json`/`ta.json` key sets match
+exactly, and every `{placeholder}` in an English string has a matching one
+in its Tamil counterpart -- the kind of typo that's easy to make by hand and
+would otherwise only surface live, mid-translation, as a literal `{count}`
+on a guest's phone. Also added a real-browser Playwright test (the language
+toggle needs client-side JS -- `tests/test_guest_entry_playwright.py`
+`test_g1_tamil_toggle_renders_real_tamil_text`) clicking the தமிழ் toggle and
+checking real Tamil text actually renders, catching anything only visible
+once the JSON reaches the page (mis-escaped quotes, the toggle not wired up).
+
+**Also found and fixed while in here**: docs/13 O8 says the share kit's
+poster and table cards get "an invite line in English and Tamil," but
+`poster.html`/`cards.html` were English-only with no Tamil branch at all.
+Added a short Tamil line to both, shown only when `event.tamil_enabled`.
+
+`pytest -q`: 195 passed, 4 skipped.
+
 ## T16 Backup, export, import -- 10 Dec 2026
 
 docs/15 "Backup and export" has three bullets; all three now exist:
