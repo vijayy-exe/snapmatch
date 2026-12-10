@@ -86,6 +86,24 @@ def test_backup_database_copies_the_file_and_checkpoints_the_wal(isolated_db):
     backup_conn.close()
 
 
+def test_backup_database_keeps_only_the_newest_three_backups(isolated_db, monkeypatch):
+    # docs/15 "Updates": "Keep the last 3 database backups made before migrations."
+    conn = sqlite3.connect(isolated_db)
+    conn.execute("CREATE TABLE t (x INTEGER)")
+    conn.commit()
+    conn.close()
+
+    stamps = ["20260101-000000", "20260102-000000", "20260103-000000", "20260104-000000", "20260105-000000"]
+    for stamp in stamps:
+        fake_now = __import__("datetime").datetime.strptime(stamp, "%Y%m%d-%H%M%S")
+        monkeypatch.setattr(migrate, "datetime", type("_dt", (), {"now": staticmethod(lambda: fake_now)}))
+        migrate.backup_database("test")
+
+    backups = sorted(p.name for p in isolated_db.parent.glob(f"{isolated_db.name}.pre-test-*.bak"))
+    assert len(backups) == migrate.BACKUPS_TO_KEEP
+    assert backups == [f"{isolated_db.name}.pre-test-{s}.bak" for s in stamps[-3:]]
+
+
 def test_migrate_with_backup_on_a_fresh_install_creates_every_table(tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()

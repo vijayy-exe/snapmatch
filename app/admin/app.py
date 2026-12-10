@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import backup, export_import, importing, lifecycle, links, mailer, network, pool, rate, storage, tunnel
+from .. import backup, export_import, importing, lifecycle, links, mailer, network, pool, rate, storage, tunnel, updates
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
@@ -293,9 +293,13 @@ def system_health_full(db: Session) -> dict:
 def dashboard(request: Request, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
     events = db.scalars(select(Event).order_by(Event.id.desc())).all()
     total_pending = db.scalar(select(func.count()).select_from(Photo).where(Photo.status == "pending")) or 0
+    # docs/15 "Updates": "hide the prompt while an event is Live" -- an update
+    # means stopping and restarting the app, which would drop guests mid-event.
+    any_live = any(e.status == "live" for e in events)
+    update = updates.update_status(db) if not any_live else None
     return render(request, "dashboard.html", organiser=organiser,
                   events=[(e, event_stats(db, e)) for e in events],
-                  health=system_health(db), queue_length=total_pending)
+                  health=system_health(db), queue_length=total_pending, update=update)
 
 
 @app.post("/dashboard/events")

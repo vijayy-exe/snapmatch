@@ -22,8 +22,19 @@
     {{ ui.status_dot(health.link.state, health.link.label) }}
     {% if health.cpu_fraction is not none %}<span>CPU {{ (health.cpu_fraction * 100) | round | int }}%</span>{% endif %}
     <span>Queue {{ queue_length }}</span>
+    {% if update %}<a href="#update-available" style="text-decoration:none">{{ ui.badge("Update available", "accent") }}</a>{% endif %}
   </div>
 </div>
+
+{% if update %}
+<div class="card" id="update-available" style="margin-bottom:var(--s5);display:flex;align-items:center;justify-content:space-between;gap:var(--s4);flex-wrap:wrap">
+  <div>
+    <b>Update available: version {{ update.version }}</b>
+    {% if update.notes %}<p class="text-small text-muted" style="margin:var(--s1) 0 0">{{ update.notes }}</p>{% endif %}
+  </div>
+  {{ ui.button("Download", href=update.url, icon_name="download", variant="secondary") }}
+</div>
+{% endif %}
 
 <form method="post" action="/dashboard/events" class="card create-form">
   {{ ui.text_field("name", "Event name", placeholder="Priya and Arjun's wedding", required=true) }}

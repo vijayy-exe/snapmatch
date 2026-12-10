@@ -23,7 +23,7 @@ import webbrowser
 
 import uvicorn
 
-from . import bootpage, keepawake, lifecycle, migrate, pool, ports, tunnel
+from . import bootpage, keepawake, lifecycle, migrate, pool, ports, tunnel, updates
 from .admin.app import app as admin_app
 from .config import settings
 from .guest.app import app as guest_app
@@ -74,6 +74,10 @@ async def _serve() -> None:
         tunnel.set_active_manager(tunnel_manager)
         tunnel_manager.start()
 
+    update_checker = updates.UpdateChecker() if settings.start_update_check else None
+    if update_checker:
+        update_checker.start()
+
     bootpage.set_step(5, "Opening the dashboard")
     log.info("step 5/6: stopping the start page, opening %s for real", admin_url)
     # Hand the admin port over from the start page to the real app. The browser
@@ -107,6 +111,8 @@ async def _serve() -> None:
         if tunnel_manager:
             tunnel_manager.stop()
             tunnel.set_active_manager(None)
+        if update_checker:
+            update_checker.stop()
         keepawake.stop()
         pool.shutdown()
 

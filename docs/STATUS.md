@@ -1,5 +1,44 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T14 Updates -- 10 Dec 2026
+
+docs/15 "Updates", all four bullets:
+
+- **`app/updates.py`**: a background `UpdateChecker` thread (same shape as
+  `app/tunnel.py`'s `TunnelManager` -- a stoppable loop) checks once on
+  start and every 24h, fetching `settings.update_feed_url` (new,
+  `SNAP_UPDATE_FEED_URL`, **empty by default**) and caching the result in
+  the `settings` table. The dashboard route only ever reads that cache
+  (`updates.update_status(db)`) -- a slow or offline feed can never slow
+  down a page load, matching the existing `link_health`/system-health
+  convention of never doing live network I/O inside a page render.
+- **No feed is configured by default**: there is no public releases repo
+  publishing `{version, url, notes, min_supported}` yet (BUILD_PLAN's T11
+  `v0.9-wedding` tag hasn't happened, and `app/version.py`'s
+  `CURRENT_VERSION` starts at a `0.1.0-dev` placeholder for the same
+  reason) -- so today this checks nothing and shows nothing. CLAUDE.md rule
+  1 (zero cost, ask before adding an external service) stays satisfied
+  until Vijay points `SNAP_UPDATE_FEED_URL` at something real.
+- **Dashboard banner + header badge**: shown only when the cached feed's
+  version is actually newer than `CURRENT_VERSION`, and hidden while any
+  event is Live (restarting the app to update would drop guests
+  mid-event) -- both per docs/15 exactly.
+- **Never automatic**: the banner is a "Download" link to the feed's own
+  `url`; nothing in this app downloads or installs anything on its own.
+- **"Keep the last 3 database backups made before migrations"**:
+  `app/migrate.py` `backup_database()` created a new timestamped `.bak`
+  file on every call but never pruned old ones -- now prunes down to
+  `BACKUPS_TO_KEEP = 3` per `reason` right after each new backup.
+
+**Live-verified**: a real `python -m app.run` against a real local HTTP
+server serving a fake feed (`SNAP_UPDATE_FEED_URL` pointed at it) -- the
+background checker fetched it on start, and the dashboard showed the real
+"Update available: version 9.9.9" banner with its notes, through a real
+cookie-based session, not `TestClient`.
+
+`pytest -q`: 209 passed, 4 skipped (`tests/test_updates.py` 13 new,
+`tests/test_migrate.py` 1 new).
+
 ## T17 Tamil -- 10 Dec 2026
 
 `app/i18n/ta.json` had 90+ keys, every one still the English placeholder

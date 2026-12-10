@@ -22,6 +22,7 @@ _TMP_DATA = Path(tempfile.mkdtemp(prefix="snapmatch2-test-"))
 os.environ["SNAP_DATA_DIR"] = str(_TMP_DATA)
 os.environ["SNAP_MODELS_DIR"] = str(ROOT / "models")
 os.environ["SNAP_START_WORKER"] = "0"
+os.environ["SNAP_START_UPDATE_CHECK"] = "0"
 os.environ["SNAP_NOTIFY_DEBOUNCE"] = "0"
 os.environ["SNAP_SECRET_KEY"] = "test-secret"
 os.environ["SNAP_BASE_URL"] = "http://testserver"

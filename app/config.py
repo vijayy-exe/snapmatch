@@ -113,6 +113,15 @@ class Settings:
         # manager can ask it (over localhost) whether the tunnel connection is
         # actually up -- see app/tunnel.py's _healthy().
         self.tunnel_metrics_port = int(_env("SNAP_TUNNEL_METRICS_PORT", "20241"))
+        # Updates (docs/15 "Updates"): a small {version, url, notes,
+        # min_supported} JSON feed on GitHub Releases or Pages. Empty by default
+        # -- there is no public releases repo publishing this yet (T11's
+        # v0.9-wedding tag hasn't happened), so by default app/updates.py checks
+        # nothing and the dashboard shows nothing, keeping CLAUDE.md rule 1 (zero
+        # cost, ask before adding an external service) satisfied until Vijay
+        # points this at a real, deployed feed.
+        self.update_feed_url = _env("SNAP_UPDATE_FEED_URL", "")
+        self.start_update_check = _env("SNAP_START_UPDATE_CHECK", "1") == "1"
 
     @property
     def photos_dir(self) -> Path:

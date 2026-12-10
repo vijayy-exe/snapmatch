@@ -12,7 +12,7 @@ import logging
 
 import uvicorn
 
-from . import keepawake, pool, ports, tunnel
+from . import keepawake, pool, ports, tunnel, updates
 from .admin.app import app as admin_app
 from .config import settings
 from .db import init_db
@@ -43,6 +43,10 @@ async def _serve() -> None:
         tunnel.set_active_manager(tunnel_manager)
         tunnel_manager.start()
 
+    update_checker = updates.UpdateChecker() if settings.start_update_check else None
+    if update_checker:
+        update_checker.start()
+
     guest_config = uvicorn.Config(guest_app, host=settings.guest_host, port=settings.guest_port, log_level="info")
     admin_config = uvicorn.Config(admin_app, host="127.0.0.1", port=settings.admin_port, log_level="info")
     guest_server = uvicorn.Server(guest_config)
@@ -61,6 +65,8 @@ async def _serve() -> None:
         if tunnel_manager:
             tunnel_manager.stop()
             tunnel.set_active_manager(None)
+        if update_checker:
+            update_checker.stop()
         keepawake.stop()
         pool.shutdown()
 

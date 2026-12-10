@@ -48,10 +48,23 @@ def sqlite_path() -> Path | None:
     return Path(path)
 
 
+BACKUPS_TO_KEEP = 3  # docs/15 "Updates": "Keep the last 3 database backups made before migrations."
+
+
+def _prune_old_backups(path: Path, reason: str, keep: int = BACKUPS_TO_KEEP) -> None:
+    # The timestamp format (%Y%m%d-%H%M%S) sorts lexically the same as chronologically,
+    # so a plain name sort is enough -- no need to parse each filename back into a date.
+    backups = sorted(path.parent.glob(f"{path.name}.pre-{reason}-*.bak"))
+    for stale in backups[:-keep]:
+        stale.unlink(missing_ok=True)
+        log.info("pruned old backup %s", stale)
+
+
 def backup_database(reason: str) -> Path | None:
     """Checkpoint the WAL into the main file, then copy it to a timestamped backup next
     to it. Returns the backup path, or ``None`` if there is no database file yet (a
-    first-ever run has nothing to back up)."""
+    first-ever run has nothing to back up). Keeps only the newest BACKUPS_TO_KEEP
+    backups for this `reason`, pruning older ones."""
     path = sqlite_path()
     if path is None or not path.exists():
         return None
@@ -65,6 +78,7 @@ def backup_database(reason: str) -> Path | None:
     backup_path = path.with_name(f"{path.name}.pre-{reason}-{stamp}.bak")
     shutil.copy2(path, backup_path)
     log.info("database backed up to %s", backup_path)
+    _prune_old_backups(path, reason)
     return backup_path
 
 
