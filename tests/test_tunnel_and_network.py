@@ -6,7 +6,10 @@ format, LAN link construction, and db-backed settings persistence.
 """
 from __future__ import annotations
 
+import urllib.error
+
 from app import network, tunnel
+from app.config import settings
 
 from .conftest import make_event, make_organiser
 
@@ -136,3 +139,75 @@ def test_gallery_link_falls_back_to_direct_g_path_without_relay(db):
     event = make_event(db)
     url = links.gallery_link("tok123", event.public_id, db)
     assert url.endswith("/g#g=tok123")
+
+
+# -- O10 system health: relay registration status (app/tunnel.py TunnelManager) --
+# These call _register_with_relay() directly rather than running the real thread
+# loop (see this file's module docstring on why the subprocess path isn't
+# unit-tested), mocking only the one network call it makes.
+
+def test_register_with_relay_sets_registered_and_clears_last_error(db, monkeypatch):
+    make_organiser(db)
+    make_event(db, status="live")
+    # Seed credentials with relay_url still unset, so _ensure_relay_credentials finds
+    # them already stored and skips its own network handshake -- leaving only the
+    # /api/register call below for the mocked urlopen to handle.
+    tunnel.get_or_create_install_id()
+    tunnel.get_or_create_relay_secret()
+    monkeypatch.setattr(settings, "relay_url", "https://my-relay.workers.dev")
+    manager = tunnel.TunnelManager()
+    manager.current_url = "https://abc.trycloudflare.com"
+    manager.relay_last_error = "stale error from a previous attempt"
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: None)
+
+    manager._register_with_relay()
+
+    assert manager.relay_registered is True
+    assert manager.relay_last_error is None
+
+
+def test_register_with_relay_records_last_error_on_network_failure(db, monkeypatch):
+    make_organiser(db)
+    event = make_event(db, status="live")
+    tunnel.get_or_create_install_id()
+    tunnel.get_or_create_relay_secret()
+    monkeypatch.setattr(settings, "relay_url", "https://my-relay.workers.dev")
+    manager = tunnel.TunnelManager()
+    manager.current_url = "https://abc.trycloudflare.com"
+
+    def _raise(*a, **k):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr("urllib.request.urlopen", _raise)
+    manager._register_with_relay()
+
+    assert manager.relay_registered is False
+    assert event.public_id in manager.relay_last_error
+    assert "connection refused" in manager.relay_last_error
+
+
+def test_register_with_relay_does_nothing_without_a_live_event(db, monkeypatch):
+    make_organiser(db)
+    make_event(db, status="draft")  # not live -- nothing to register
+    tunnel.get_or_create_install_id()
+    tunnel.get_or_create_relay_secret()
+    monkeypatch.setattr(settings, "relay_url", "https://my-relay.workers.dev")
+    manager = tunnel.TunnelManager()
+    manager.current_url = "https://abc.trycloudflare.com"
+
+    manager._register_with_relay()
+
+    assert manager.relay_registered is False
+    assert manager.relay_last_error is None
+
+
+def test_register_with_relay_is_a_noop_with_no_relay_configured(db):
+    make_organiser(db)
+    make_event(db, status="live")
+    manager = tunnel.TunnelManager()
+    manager.current_url = "https://abc.trycloudflare.com"
+
+    manager._register_with_relay()  # settings.relay_url is "" by default in tests
+
+    assert manager.relay_registered is False
+    assert manager.relay_last_error is None

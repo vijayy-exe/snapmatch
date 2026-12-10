@@ -130,6 +130,8 @@ class TunnelManager:
         self.status = "offline"  # offline | starting | online
         self.current_url: str | None = None
         self.last_error: str | None = None
+        self.relay_registered = False  # at least one live event registered this run
+        self.relay_last_error: str | None = None
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._proc: subprocess.Popen | None = None
@@ -256,9 +258,15 @@ class TunnelManager:
             try:
                 install_id, secret = _ensure_relay_credentials(db)
             except (urllib.error.URLError, OSError, KeyError, ValueError) as exc:
-                log.warning("relay install handshake failed: %s", exc)
+                self.relay_last_error = f"install handshake failed: {exc}"
+                log.warning("relay %s", self.relay_last_error)
                 return
-            for event in db.scalars(select(Event).where(Event.status == "live")).all():
+            live_events = db.scalars(select(Event).where(Event.status == "live")).all()
+            if not live_events:
+                # Nothing to register yet is not a failure -- leave whatever status the
+                # last attempt with a live event left behind rather than clearing it.
+                return
+            for event in live_events:
                 body = json.dumps({
                     "install_id": install_id, "public_id": event.public_id,
                     "target": self.current_url, "title": event.name, "ts": int(time.time()),
@@ -269,5 +277,8 @@ class TunnelManager:
                         f"{relay_url}/api/register", data=body,
                         headers={"Content-Type": "application/json", "X-Sig": sig, "User-Agent": USER_AGENT})
                     urllib.request.urlopen(req, timeout=10, context=_ssl_context())
+                    self.relay_registered = True
+                    self.relay_last_error = None
                 except (urllib.error.URLError, OSError) as exc:
-                    log.warning("relay registration failed for event %s: %s", event.public_id, exc)
+                    self.relay_last_error = f"registration failed for event {event.public_id}: {exc}"
+                    log.warning("relay %s", self.relay_last_error)

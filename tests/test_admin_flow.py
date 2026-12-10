@@ -27,6 +27,15 @@ def test_setup_with_no_password_needs_no_login(db, admin_client):
     assert resp2.status_code == 200
 
 
+def test_health_page_renders_with_no_active_tunnel(db, admin_client):
+    # O10 (docs/13): must render even with no tunnel manager running at all --
+    # the common case in tests and on a laptop that has not started the tunnel yet.
+    admin_client.post("/setup", data={"name": "Priya Studio", "password": ""})
+    resp = admin_client.get("/dashboard/health")
+    assert resp.status_code == 200
+    assert "Copy diagnostics" in resp.text
+
+
 def test_setup_with_password_requires_login(db, admin_client):
     admin_client.post("/setup", data={"name": "Studio", "password": "a-real-password"})
     admin_client.cookies.clear()  # fresh "browser", no session

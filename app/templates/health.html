@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}System health{% endblock %}
+
+{% block content %}
+<p><a href="/dashboard" class="text-small">&larr; All events</a></p>
+<h1 class="h1" style="margin-bottom:var(--s5)">System health</h1>
+
+<section class="card" style="margin-bottom:var(--s5)">
+  <h2 class="h2">This laptop</h2>
+  <div style="display:flex;gap:var(--s6);flex-wrap:wrap;margin-bottom:var(--s4)">
+    {{ ui.stat(health.cpu_percent ~ "%", "CPU (" ~ health.cpu_count ~ " cores)") }}
+    {{ ui.stat(health.memory_percent ~ "%", "Memory used") }}
+    {{ ui.stat((health.disk_fraction * 100)|round|int ~ "%" if health.disk_fraction is not none else "--", "Disk used") }}
+  </div>
+
+  <p class="text-small text-muted" style="margin-bottom:var(--s2)">Memory: {{ health.memory_used_gb }} GB of {{ health.memory_total_gb }} GB</p>
+  {{ ui.progress(pct=health.memory_percent, text="") }}
+
+  <p class="text-small text-muted" style="margin:var(--s4) 0 var(--s2)">Disk free: {{ health.disk_free_gb ~ " GB" if health.disk_free_gb is not none else "unknown" }}</p>
+  {{ ui.progress(pct=(health.disk_fraction * 100) if health.disk_fraction is not none else none, text="") }}
+</section>
+
+<section class="card" style="margin-bottom:var(--s5)">
+  <h2 class="h2">Matching</h2>
+  <div style="display:flex;gap:var(--s6);flex-wrap:wrap">
+    {{ ui.stat(health.photo_workers, "Photo workers") }}
+    {{ ui.stat(health.selfie_workers, "Selfie workers") }}
+    {{ ui.stat(health.queue_pending, "Photos waiting") }}
+    {{ ui.stat(health.queue_failed, "Photos failed") }}
+  </div>
+  {% if health.queue_failed > 0 %}
+  {{ ui.banner(health.queue_failed ~ " photo" ~ ("s" if health.queue_failed != 1 else "") ~ " failed to process. They will not be retried automatically.", "warning") }}
+  {% endif %}
+</section>
+
+<section class="card" style="margin-bottom:var(--s5)">
+  <h2 class="h2">Connection</h2>
+  <p class="text-small">Tunnel: {{ ui.status_dot(health.link.state, health.link.label) }}
+    {% if health.link.url %}&middot; <code>{{ health.link.url }}</code>{% endif %}</p>
+  {% if health.tunnel_last_error %}<p class="text-small text-muted">{{ health.tunnel_last_error }}</p>{% endif %}
+
+  <p class="text-small" style="margin-top:var(--s4)">Relay:
+    {% if not health.relay_configured %}
+    {{ ui.badge("Not configured", "neutral") }}
+    {% elif health.relay_registered %}
+    {{ ui.badge("Registered", "success") }}
+    {% else %}
+    {{ ui.badge("Not registered", "warning") }}
+    {% endif %}
+  </p>
+  {% if health.relay_last_error %}<p class="text-small text-muted">{{ health.relay_last_error }}</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2 class="h2">Diagnostics</h2>
+  <p class="text-small text-muted" style="margin-bottom:var(--s4)">
+    A plain-text summary for troubleshooting. No guest emails, tokens, selfies or face data are ever
+    included here -- just counts and status.
+  </p>
+  <pre id="diagnostics" style="display:none">System health
+CPU: {{ health.cpu_percent }}% ({{ health.cpu_count }} cores)
+Memory: {{ health.memory_percent }}% ({{ health.memory_used_gb }} / {{ health.memory_total_gb }} GB)
+Disk free: {{ health.disk_free_gb ~ " GB" if health.disk_free_gb is not none else "unknown" }}
+Photo workers: {{ health.photo_workers }}
+Selfie workers: {{ health.selfie_workers }}
+Photos waiting: {{ health.queue_pending }}
+Photos failed: {{ health.queue_failed }}
+Tunnel: {{ health.link.label }}{% if health.link.url %} ({{ health.link.url }}){% endif %}
+Tunnel last error: {{ health.tunnel_last_error or "none" }}
+Relay configured: {{ "yes" if health.relay_configured else "no" }}
+Relay registered: {{ "yes" if health.relay_registered else "no" }}
+Relay last error: {{ health.relay_last_error or "none" }}</pre>
+  <button type="button" class="btn btn-secondary" data-copy="diagnostics">{{ ui.icon("copy") }} Copy diagnostics</button>
+</section>
+
+<script>
+  document.querySelectorAll("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const text = document.getElementById(btn.getAttribute("data-copy")).textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        window.showToast && window.showToast("Copied", "success");
+      } catch (e) { /* clipboard blocked */ }
+    });
+  });
+</script>
+{% endblock %}

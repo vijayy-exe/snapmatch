@@ -7,6 +7,7 @@ import os
 import shutil
 from contextlib import asynccontextmanager
 
+import psutil
 import qrcode
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -15,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import importing, lifecycle, links, mailer, network, rate, storage, tunnel
+from .. import importing, lifecycle, links, mailer, network, pool, rate, storage, tunnel
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
@@ -169,6 +170,43 @@ def system_health(db: Session) -> dict:
         "cpu_fraction": min(1.0, load / cpu_count) if load is not None else None,
         "disk": disk_status(),
         "link": link_health(db),
+    }
+
+
+def system_health_full(db: Session) -> dict:
+    """O10 (docs/13): everything on the full system health page. Unlike
+    system_health() above (the O2 header dot, kept untouched to avoid touching a
+    screen that already works), CPU here uses psutil.cpu_percent, which also works
+    on Windows -- os.getloadavg() does not exist there at all, and O10 is a T12
+    packaging-era screen meant to run on both platforms.
+
+    Returns only aggregate counts and status strings: no guest emails, tokens,
+    vectors or filenames, so the whole dict is safe to serialise verbatim for the
+    "Copy diagnostics" button (docs/13 O10: "a redacted report -- no tokens, no
+    emails")."""
+    manager = tunnel.get_active_manager()
+    photo_workers, selfie_workers = pool.pool_sizes()
+    disk = disk_status()
+    mem = psutil.virtual_memory()
+    pending = db.scalar(select(func.count()).select_from(Photo).where(Photo.status == "pending")) or 0
+    failed = db.scalar(select(func.count()).select_from(Photo).where(Photo.status == "failed")) or 0
+    return {
+        "cpu_percent": psutil.cpu_percent(interval=0.1),
+        "cpu_count": os.cpu_count() or 1,
+        "memory_percent": mem.percent,
+        "memory_used_gb": round(mem.used / (1024 ** 3), 1),
+        "memory_total_gb": round(mem.total / (1024 ** 3), 1),
+        "disk_fraction": disk["fraction"],
+        "disk_free_gb": round(disk["free_bytes"] / (1024 ** 3), 1) if disk["free_bytes"] is not None else None,
+        "photo_workers": photo_workers,
+        "selfie_workers": selfie_workers,
+        "queue_pending": pending,
+        "queue_failed": failed,
+        "link": link_health(db),
+        "tunnel_last_error": manager.last_error if manager else None,
+        "relay_configured": bool(settings.relay_url),
+        "relay_registered": bool(manager and manager.relay_registered),
+        "relay_last_error": manager.relay_last_error if manager else None,
     }
 
 
@@ -572,6 +610,11 @@ def send_test_email(request: Request, test_email: str = Form(...),
                  wifi_ssid=ssid, wifi_password=password, relay_url=settings.relay_url,
                  tunnel=tunnel.get_active_manager(), smtp=smtp, sent_today=mailer.sent_in_last_24h(db),
                  test_email_error=error, test_email_sent=(error is None), test_email_to=test_email)
+
+
+@app.get("/dashboard/health", response_class=HTMLResponse)
+def health_page(request: Request, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    return render(request, "health.html", organiser=organiser, health=system_health_full(db))
 
 
 @app.get("/dashboard/wifi-qr.png")
