@@ -1,5 +1,62 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T16 Backup, export, import -- 10 Dec 2026
+
+docs/15 "Backup and export" has three bullets; all three now exist:
+
+- **"Back up now"**: `app/backup.py` `backup_zip_stream()`, streamed through a
+  new `GET /dashboard/settings/backup` (O9) the same way the guest zip
+  download already streams (`app/guest/app.py` `api_zip` -- one open
+  `ZipFile` over a growing `BytesIO`, flushed per entry, `ZIP_STORED`). "Any
+  folder or external drive" turned out to need no server-side folder picker
+  at all: a browser download already lets the user save anywhere, including
+  a mounted drive. Uses the real SQLite **online backup API**
+  (`sqlite3.Connection.backup()`), not a checkpoint-and-copy like
+  `app/migrate.py`'s `backup_database()` -- that one runs from a cold
+  process before `app.db` ever opens a connection (a different constraint);
+  this one runs from the live admin app, where the main process's own
+  connection may be mid-write, which only the real online-backup API
+  handles safely.
+
+- **"Export event"**: `app/export_import.py`, a zip per event (manifest.json
+  plus photo/branding files) with its own `GET .../export` and
+  `POST /dashboard/events/import`, both wired into the UI (event edit page,
+  dashboard's event list). Carries over the event, photos, faces, guests
+  (selfie embedding + token, so an already-saved gallery link keeps working)
+  and matches (band/confirmed/hidden). **Deliberately left out**:
+  `GuestVector` rows of kind confirmed/negative (adaptive matching from a
+  guest's own "Me"/"Not me" taps) -- each is tied to a `source_face_id`, and
+  faces get new ids on import, so re-linking them for a minor refinement
+  signal wasn't worth the complexity; matching still works from each guest's
+  selfie vector. `public_id` and guest `token` are preserved exactly (not
+  regenerated), so a printed QR/poster and a relay registration, and any
+  guest's already-saved gallery link, keep working unchanged after a move --
+  the actual point of "moving to a better laptop" mid-event. Importing on
+  the *same* install while the source event still exists collides on that
+  same uniqueness (by design) and fails with a clear message rather than a
+  raw IntegrityError.
+
+- **"Delete event ... confirms the disk space freed"**: `storage.delete_event()`
+  now measures the event's folder before removing it and returns the byte
+  count; the route redirects with `?deleted_mb=`, and `dashboard.html` reads
+  that query param into a toast on load (no server-side flash mechanism
+  exists in this app, so a query param is the whole trick). Also: the
+  `/delete` route existed already but had **no UI calling it anywhere** --
+  added "Export this event" and "Delete event" (with a confirm dialog, same
+  pattern as "Stop SnapMatch") to the event edit page's new "Backup and
+  export" / "Delete event" sections.
+
+**Noticed, not fixed**: `app/templates/login.html` still uses dead pre-T3 CSS
+classes and renders unstyled -- same issue flagged in T13's section above,
+still the one page that migration missed.
+
+**Live-verified**: a real `python -m app.run`, curled through create ->
+export -> delete -> import -> the recreated event's page, and separately
+through "Back up now", confirming the restored database opens with
+`sqlite3` and has the right row -- not just `TestClient`. `pytest -q`: 189
+passed, 4 skipped (`tests/test_export_import.py` 7 new, `tests/test_backup.py`
+2 new).
+
 ## T13 First run wizard -- 10 Dec 2026
 
 O1 (docs/13): the old `/setup` was one plain page (name + optional password,

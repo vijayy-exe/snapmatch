@@ -31,6 +31,15 @@
   {{ ui.button("Create event", icon_name="plus", type="submit") }}
 </form>
 
+<details style="margin-bottom:var(--s5)">
+  <summary class="text-small text-muted" style="cursor:pointer">Import an event from another SnapMatch install</summary>
+  <form method="post" action="/dashboard/events/import" enctype="multipart/form-data"
+       style="display:flex;gap:var(--s2);align-items:flex-end;margin-top:var(--s3)">
+    <input type="file" name="file" accept=".zip,application/zip" required style="flex:1">
+    {{ ui.button("Import", variant="secondary", icon_name="upload-cloud", type="submit") }}
+  </form>
+</details>
+
 {% if health.disk.fraction and health.disk.fraction >= 0.9 %}
 {{ ui.banner("This laptop's disk is almost full (%d%% used). Free up space soon."|format(health.disk.fraction * 100), "warning") }}
 {% endif %}
@@ -55,4 +64,15 @@
 {% endfor %}
 </div>
 {% endif %}
+
+<script>
+  // "Delete event ... confirms the disk space freed" (docs/15) -- a query param on
+  // the post-delete redirect rather than a server-side flash mechanism, since this
+  // app has neither (docs/11 rule 6: vanilla JS only, no framework to add one with).
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("deleted_mb")) {
+    window.showToast && window.showToast("Event deleted. Freed " + params.get("deleted_mb") + " MB.", "success");
+    history.replaceState(null, "", window.location.pathname);
+  }
+</script>
 {% endblock %}

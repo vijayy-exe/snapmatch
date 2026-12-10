@@ -6,17 +6,18 @@ import io
 import os
 import shutil
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 import psutil
 import qrcode
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import importing, lifecycle, links, mailer, network, pool, rate, storage, tunnel
+from .. import backup, export_import, importing, lifecycle, links, mailer, network, pool, rate, storage, tunnel
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
@@ -312,6 +313,26 @@ def create_event(name: str = Form(...), event_date: str = Form(""),
         storage.save_branding_image(event.id, "logo", logo_path.read_bytes())
         event.logo = "logo"
         db.commit()
+    return RedirectResponse(f"/dashboard/events/{event.id}", 303)
+
+
+@app.post("/dashboard/events/import")
+async def import_event(request: Request, file: UploadFile = File(...),
+                       organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    # docs/15 "Export event ... another SnapMatch install can import, for moving
+    # to a better laptop" -- no size cap here (unlike MAX_UPLOAD_BYTES for a single
+    # photo): a whole event's export is a trusted, local, admin-only operation, and
+    # truncating a large zip mid-read would silently corrupt the import instead of
+    # failing cleanly.
+    data = await file.read()
+    try:
+        event = export_import.import_event_zip(db, data)
+    except export_import.ImportError_ as exc:
+        return render(request, "dashboard.html", 400, organiser=organiser,
+                     events=[(e, event_stats(db, e)) for e in db.scalars(select(Event).order_by(Event.id.desc())).all()],
+                     health=system_health(db),
+                     queue_length=db.scalar(select(func.count()).select_from(Photo).where(Photo.status == "pending")) or 0,
+                     error=str(exc))
     return RedirectResponse(f"/dashboard/events/{event.id}", 303)
 
 
@@ -661,6 +682,13 @@ def settings_page(request: Request, organiser: Organiser = Depends(current_organ
                   sent_today=mailer.sent_in_last_24h(db))
 
 
+@app.get("/dashboard/settings/backup")
+def backup_now(organiser: Organiser = Depends(current_organiser)):
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    return StreamingResponse(backup.backup_zip_stream(settings.photos_dir), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="snapmatch-backup-{stamp}.zip"'})
+
+
 @app.post("/dashboard/settings/network")
 def update_network_settings(network_mode: str = Form("internet"), wifi_ssid: str = Form(""),
                             wifi_password: str = Form(""), organiser: Organiser = Depends(current_organiser),
@@ -717,11 +745,20 @@ def wifi_qr(organiser: Organiser = Depends(current_organiser), db: Session = Dep
 @app.post("/dashboard/events/{event_id}/delete")
 def delete_event(event_id: int, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    storage.delete_event(event.id)
+    freed_bytes = storage.delete_event(event.id)
     db.query(Face).filter(Face.event_id == event.id).delete()
     db.delete(event)
     db.commit()
-    return RedirectResponse("/dashboard", 303)
+    freed_mb = round(freed_bytes / (1024 * 1024), 1)
+    return RedirectResponse(f"/dashboard?deleted_mb={freed_mb}", 303)
+
+
+@app.get("/dashboard/events/{event_id}/export")
+def export_event(event_id: int, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    name = "".join(c if c.isalnum() else "-" for c in event.name).strip("-") or "event"
+    return StreamingResponse(export_import.export_event_zip(db, event), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}-export.zip"'})
 
 
 @app.get("/styleguide", response_class=HTMLResponse)

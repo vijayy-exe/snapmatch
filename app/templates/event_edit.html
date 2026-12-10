@@ -108,6 +108,23 @@
 
       {{ ui.button("Save changes", type="submit", full=true, size="lg") }}
     </form>
+
+    <section class="card">
+      <h2 class="h2">Backup and export</h2>
+      <p class="text-small text-muted" style="margin-bottom:var(--s3)">
+        Export this event as a zip -- photos, faces and guests included -- to move it to another SnapMatch install (docs/15).
+      </p>
+      {{ ui.button("Export this event", href="/dashboard/events/" ~ event.id ~ "/export", variant="secondary", icon_name="download") }}
+
+      <h2 class="h2" style="margin-top:var(--s5);color:var(--danger)">Delete event</h2>
+      <p class="text-small text-muted" style="margin-bottom:var(--s3)">
+        Permanently removes this event, its photos and all guest data. This cannot be undone -- export it first if you might need it again.
+      </p>
+      <form method="post" action="/dashboard/events/{{ event.id }}/delete"
+           onsubmit="return confirm('Permanently delete {{ event.name }}? This cannot be undone.')">
+        {{ ui.button("Delete event", variant="danger", type="submit") }}
+      </form>
+    </section>
   </div>
 
   <div class="preview-frame">

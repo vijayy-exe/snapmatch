@@ -74,4 +74,14 @@
   {% if test_email_sent %}{{ ui.banner("Test email sent to " ~ test_email_to ~ ". Check your inbox (and spam folder).", "success") }}{% endif %}
   {% if test_email_error %}{{ ui.banner("Could not send: " ~ test_email_error, "danger") }}{% endif %}
 </section>
+
+<section class="card" style="margin-top:var(--s5)">
+  <h2 class="h2">Backup and export</h2>
+  <p class="text-small text-muted" style="margin-bottom:var(--s3)">
+    Downloads a zip of the whole database and every event's photos (docs/15) -- save it to a USB
+    drive or an external disk using your browser's own save dialog. To move a single event to
+    another SnapMatch install instead, use "Export this event" on that event's edit page.
+  </p>
+  {{ ui.button("Back up now", href="/dashboard/settings/backup", variant="secondary", icon_name="download") }}
+</section>
 {% endblock %}

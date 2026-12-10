@@ -84,8 +84,28 @@ def delete_photo(event_id: int, key: str) -> None:
     shutil.rmtree(event_dir(event_id) / key, ignore_errors=True)
 
 
-def delete_event(event_id: int) -> None:
-    shutil.rmtree(event_dir(event_id), ignore_errors=True)
+def write_photo_variant(event_id: int, key: str, variant: str, data: bytes) -> None:
+    """Writes a variant file directly, bypassing save_photo's own validate/re-encode/
+    key-generation -- used by app.export_import on import, where the storage_key and
+    JPEG bytes both already came from a trusted export zip and must land at the
+    exact key the imported Photo row references."""
+    path = photo_path(event_id, key, variant)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def dir_size_bytes(path: Path) -> int:
+    if not path.exists():
+        return 0
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+
+
+def delete_event(event_id: int) -> int:
+    """Returns bytes freed (docs/15 "Delete event ... confirms the disk space freed")."""
+    folder = event_dir(event_id)
+    freed = dir_size_bytes(folder)
+    shutil.rmtree(folder, ignore_errors=True)
+    return freed
 
 
 # ---------- branding assets (O3 "Look": cover photo, logo) ----------
