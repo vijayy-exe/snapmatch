@@ -9,11 +9,11 @@ the live wedding event runs today): `app.run` stays exactly as it is so nothing 
 how the live event starts changes as a side effect of building this. A PyInstaller
 build's entry point is this module, not `app.run`.
 
-What docs/15's step list asks for and is *not* done here yet, a separate,
-larger piece of work: picking two free ports dynamically (step 2 -- the current
-config's fixed guest/admin ports are also baked into QR codes, the relay
-registration, and signed-URL generation elsewhere, so changing this needs care
-beyond this task).
+docs/15 step 2, "Pick two free ports", is handled by `app/ports.py`: every
+consumer of settings.guest_port/admin_port (QR codes, relay registration,
+signed URLs, the boot page below) reads those settings at call time rather
+than caching them, so picking the real ports once, before any of that runs,
+is enough -- see that module's docstring.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import webbrowser
 
 import uvicorn
 
-from . import bootpage, keepawake, lifecycle, migrate, pool, tunnel
+from . import bootpage, keepawake, lifecycle, migrate, pool, ports, tunnel
 from .admin.app import app as admin_app
 from .config import settings
 from .guest.app import app as guest_app
@@ -33,6 +33,8 @@ log = logging.getLogger("snapmatch.launcher")
 
 
 async def _serve() -> None:
+    settings.admin_port = ports.pick_port("127.0.0.1", settings.admin_port)
+    settings.guest_port = ports.pick_port(settings.guest_host, settings.guest_port, avoid=settings.admin_port)
     admin_url = f"http://127.0.0.1:{settings.admin_port}"
 
     # The in-browser start page (docs/15: "shows each step in a small start page

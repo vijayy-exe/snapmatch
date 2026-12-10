@@ -1,5 +1,44 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T15 System health screen -- 10 Dec 2026
+
+O10 (docs/13): CPU/memory/disk via `psutil` (works on Windows, unlike
+`os.getloadavg()`), face pool worker counts, photo queue pending/failed,
+tunnel link status, and relay registration status with its last error.
+`TunnelManager` now tracks `relay_registered`/`relay_last_error` itself
+(previously only logged) so the dashboard can show real relay state. "Copy
+diagnostics" reuses the `data-copy` pattern from `event_share.html`; the
+dict it copies is deliberately counts and status strings only -- no guest
+emails, tokens, selfies, or face vectors.
+
+## T12 Packaging, closed: dynamic port picking -- 10 Dec 2026
+
+The one item docs/15's step list left open (`app/launcher.py`'s own
+docstring flagged it as deliberately deferred -- "touches QR codes, the
+relay registration, and signed-URL generation elsewhere"). Turned out not
+to need touching any of those: every real consumer of
+`settings.guest_port`/`settings.admin_port` (the LAN QR in `app/network.py`,
+the tunnel `--url` and relay target in `app/tunnel.py`, the boot page and
+both uvicorn servers in `app/launcher.py`/`app/run.py`) already reads those
+two settings at call time rather than caching its own copy. So the fix is
+`app/ports.py` (new): `pick_port(host, preferred, avoid=None)` tries the
+configured port first, falls back to an OS-assigned free one otherwise, and
+refuses to hand back whatever `avoid` is (prevents guest and admin landing
+on the same port if both have to fall back). `app/run.py` and
+`app/launcher.py` each call it twice, right at the top of `_serve()`,
+*writing the result back into `settings.guest_port`/`settings.admin_port`*
+before anything else runs -- that write-back is what makes every downstream
+reader correct without changing any of them.
+
+**Live-verified** (same convention as the rest of this project, not just
+`pytest -q`): held port 8001 with a real socket in a separate process, ran
+`python -m app.launcher` against it for real. Admin fell back to an
+OS-assigned port (53417 that run) and served correctly there; guest kept its
+preferred 8000 since it was free. `pytest -q`: 174 passed, 4 skipped
+(`tests/test_ports.py`, new, 5 tests).
+
+This closes out every item in docs/15's one-click-start step list.
+
 ## T12 Packaging, continued: the in-browser start page -- 8 Dec 2026
 
 The last unstarted piece of docs/15's step list: steps 1-6 (migrate, warm the

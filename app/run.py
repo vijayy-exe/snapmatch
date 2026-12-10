@@ -12,7 +12,7 @@ import logging
 
 import uvicorn
 
-from . import keepawake, pool, tunnel
+from . import keepawake, pool, ports, tunnel
 from .admin.app import app as admin_app
 from .config import settings
 from .db import init_db
@@ -24,6 +24,13 @@ log = logging.getLogger("snapmatch.run")
 
 async def _serve() -> None:
     init_db()
+
+    # docs/15 step 2, "Pick two free ports" -- before anything (tunnel, QR,
+    # relay registration) reads settings.guest_port/admin_port. See
+    # app/ports.py for why overwriting the settings in place is enough.
+    settings.admin_port = ports.pick_port("127.0.0.1", settings.admin_port)
+    settings.guest_port = ports.pick_port(settings.guest_host, settings.guest_port, avoid=settings.admin_port)
+
     worker = Worker() if settings.start_worker else None
     if worker:
         worker.start()
