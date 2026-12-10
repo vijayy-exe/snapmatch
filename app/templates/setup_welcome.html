@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Welcome{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:480px;margin:0 auto">
+  {{ ui.stepper(steps, 0) }}
+  <h1 class="h1" style="margin:var(--s4) 0 var(--s3)">Welcome to SnapMatch</h1>
+  <p class="text-small text-muted" style="margin-bottom:var(--s2)">Guests scan a QR, take a selfie, and see every photo they're in -- right there in their phone's browser, with new photos arriving live.</p>
+  <p class="text-small text-muted" style="margin-bottom:var(--s2)">Everything runs on this laptop. No cloud account, no guest app to install.</p>
+  <p class="text-small text-muted" style="margin-bottom:var(--s4)">This takes about two minutes to set up.</p>
+  {{ ui.button("Get started", href="/setup/profile", full=true) }}
+</div>
+{% endblock %}

@@ -171,6 +171,16 @@ def _clean_events(db):
     yield
 
 
+def setup_via_wizard(admin_client, name: str = "Studio", password: str = ""):
+    """Drives the real O1 first-run wizard (app/admin/app.py /setup/*) through an
+    admin_client, for tests that want a real organiser + authenticated session
+    purely via HTTP rather than writing one directly with make_organiser(db).
+    Equivalent to the old single-page `POST /setup` this replaced."""
+    admin_client.post("/setup/profile", data={"name": name, "accent_color": "#7A4E2D"})
+    admin_client.post("/setup/password", data={"password": password})
+    admin_client.post("/setup/finish")
+
+
 def make_organiser(db, name: str = "Test Organiser", password: str | None = None):
     from app.auth import hash_password
     from app.db import Organiser

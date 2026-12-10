@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Your studio{% endblock %}
+
+{% block head %}
+<style>
+  .accent-swatches { display: flex; gap: var(--s2); flex-wrap: wrap; margin: var(--s2) 0 var(--s4); }
+  .accent-swatches button { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:480px;margin:0 auto">
+  {{ ui.stepper(steps, 1) }}
+  <h1 class="h1" style="margin:var(--s4) 0 var(--s3)">Your name or studio</h1>
+  <p class="text-small text-muted" style="margin-bottom:var(--s4)">This shows up on the guest welcome screen and on printed posters. You can change it any time in Settings.</p>
+  {% if error %}{{ ui.banner(error, "danger") }}{% endif %}
+  <form method="post" action="/setup/profile" enctype="multipart/form-data">
+    {{ ui.text_field("name", "Your name or studio name", value=organiser.name if organiser else "",
+                     placeholder="Priya Photography", required=true) }}
+
+    <label class="field">
+      <span class="field-label">Accent colour</span>
+      <input type="color" name="accent_color" value="{{ organiser.default_accent_color if organiser else '#7A4E2D' }}">
+    </label>
+    <div class="accent-swatches">
+      {% for c in ["#7A4E2D", "#7A1F2B", "#2D4A3E", "#1F3A5F", "#5C3D7A", "#8A6D1F"] %}
+      <button type="button" style="background:{{ c }}" data-accent="{{ c }}" aria-label="{{ c }}"></button>
+      {% endfor %}
+    </div>
+
+    <label class="field">
+      <span class="field-label">Logo <span class="text-muted">(optional)</span></span>
+      <input type="file" name="logo" accept="image/jpeg,image/png,image/webp">
+      <span class="help">Used on new events by default -- each event can still use its own.</span>
+    </label>
+
+    {{ ui.button("Continue", type="submit", full=true) }}
+  </form>
+</div>
+
+<script>
+  document.querySelectorAll("[data-accent]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelector('input[name="accent_color"]').value = btn.getAttribute("data-accent");
+    });
+  });
+</script>
+{% endblock %}

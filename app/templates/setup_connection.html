@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Connection check{% endblock %}
+
+{% block head %}
+{% if link.state == "starting" %}<meta http-equiv="refresh" content="3">{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:480px;margin:0 auto">
+  {{ ui.stepper(steps, 3) }}
+  <h1 class="h1" style="margin:var(--s4) 0 var(--s3)">Connection check</h1>
+
+  <p class="text-small" style="margin-bottom:var(--s4)">{{ ui.status_dot(link.state, link.label) }}</p>
+
+  {% if link.state == "online" %}
+  {{ ui.banner("Guests can reach this laptop from anywhere.", "success") }}
+  {% if link.url %}<p class="text-small text-muted" style="margin-top:var(--s3)">Your guest link: <code>{{ link.url }}</code></p>{% endif %}
+  {% elif link.state == "starting" %}
+  {{ ui.banner("Starting the connection... this page refreshes itself every few seconds.", "info") }}
+  {% elif link.state == "local" %}
+  {{ ui.banner("This laptop is set to Local Wi-Fi only -- guests must join your Wi-Fi first. Change this any time in Settings.", "info") }}
+  {% else %}
+  {{ ui.banner("Could not reach the internet right now. Check your connection, or switch to Local Wi-Fi only in Settings after this.", "warning") }}
+  {% endif %}
+
+  <form method="post" action="/setup/finish" style="margin-top:var(--s5)">
+    {{ ui.button("Create your first event", type="submit", full=true) }}
+  </form>
+</div>
+{% endblock %}

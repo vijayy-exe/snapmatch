@@ -13,7 +13,7 @@ from PIL import Image
 from app import storage
 from app.db import Event, Photo, engine
 
-from .conftest import FIXTURES, make_event, make_organiser
+from .conftest import FIXTURES, make_event, make_organiser, setup_via_wizard
 
 
 def test_app_killed_while_indexing_queue_resumes_without_duplicates():
@@ -67,7 +67,7 @@ def test_disk_full_refuses_upload_with_friendly_message_nothing_corrupted(db, ad
     # reliable way to reach the actual module object to patch its `shutil` import.
     admin_app_module = sys.modules["app.admin.app"]
 
-    admin_client.post("/setup", data={"name": "Studio", "password": ""})
+    setup_via_wizard(admin_client)
     resp = admin_client.post("/dashboard/events", data={"name": "Test Event"})
     event_id = resp.url.path.rsplit("/", 1)[-1]
 

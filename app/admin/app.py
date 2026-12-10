@@ -44,29 +44,106 @@ def root(request: Request, db: Session = Depends(get_db)):
     organiser = get_organiser(db)
     if not organiser:
         return RedirectResponse("/setup", 303)
+    if not organiser.setup_complete:
+        # Resumes mid-wizard. Profile is always the first thing saved (it's what
+        # creates the organiser row at all), so anything short of setup_complete
+        # means only password/connection are left -- resuming at password is
+        # harmless even if they'd already gotten past it once.
+        return RedirectResponse("/setup/password", 303)
     if organiser.password_hash and not request.session.get("authenticated"):
         return RedirectResponse("/login", 303)
     return RedirectResponse("/dashboard", 303)
 
 
+# ---------- O1 first run wizard (docs/13): welcome, profile, password, connect ----------
+WIZARD_STEPS = ["Welcome", "Profile", "Password", "Connect"]
+
+
 @app.get("/setup", response_class=HTMLResponse)
-def setup_form(request: Request, db: Session = Depends(get_db)):
+def setup_welcome(request: Request, db: Session = Depends(get_db)):
     if get_organiser(db):
         return RedirectResponse("/", 303)
-    return render(request, "setup.html")
+    return render(request, "setup_welcome.html", steps=WIZARD_STEPS)
 
 
-@app.post("/setup")
-def setup(request: Request, name: str = Form(...), password: str = Form(""), db: Session = Depends(get_db)):
-    if get_organiser(db):
+@app.get("/setup/profile", response_class=HTMLResponse)
+def setup_profile_form(request: Request, db: Session = Depends(get_db)):
+    organiser = get_organiser(db)
+    if organiser and organiser.setup_complete:
+        return RedirectResponse("/", 303)
+    return render(request, "setup_profile.html", steps=WIZARD_STEPS, organiser=organiser)
+
+
+@app.post("/setup/profile")
+async def setup_profile(request: Request, name: str = Form(...), accent_color: str = Form("#7A4E2D"),
+                        logo: UploadFile | None = File(None), db: Session = Depends(get_db)):
+    organiser = get_organiser(db)
+    if organiser and organiser.setup_complete:
+        return RedirectResponse("/", 303)
+    if logo is not None and logo.filename:
+        data = await logo.read(MAX_UPLOAD_BYTES + 1)
+        try:
+            storage.save_organiser_logo(data)
+        except ValueError:
+            return render(request, "setup_profile.html", 400, steps=WIZARD_STEPS, organiser=organiser,
+                         error="That doesn't look like an image. Try a JPEG, PNG or WebP.")
+    accent = accent_color.strip()[:20] or "#7A4E2D"
+    if organiser:
+        organiser.name = name.strip()[:200] or "Organiser"
+        organiser.default_accent_color = accent
+    else:
+        organiser = Organiser(id=1, name=name.strip()[:200] or "Organiser",
+                              default_accent_color=accent, setup_complete=False)
+        db.add(organiser)
+    db.commit()
+    # Logged in immediately, same as the old single-page setup -- there is no
+    # password yet to check, and the remaining wizard steps are admin routes.
+    request.session["authenticated"] = True
+    return RedirectResponse("/setup/password", 303)
+
+
+@app.get("/setup/password", response_class=HTMLResponse)
+def setup_password_form(request: Request, db: Session = Depends(get_db)):
+    organiser = get_organiser(db)
+    if not organiser:
+        return RedirectResponse("/setup", 303)
+    if organiser.setup_complete:
+        return RedirectResponse("/", 303)
+    return render(request, "setup_password.html", steps=WIZARD_STEPS)
+
+
+@app.post("/setup/password")
+def setup_password(request: Request, password: str = Form(""), db: Session = Depends(get_db)):
+    organiser = get_organiser(db)
+    if not organiser:
+        return RedirectResponse("/setup", 303)
+    if organiser.setup_complete:
         return RedirectResponse("/", 303)
     if password and len(password) < 8:
-        return render(request, "setup.html", 400, error="Password must be 8+ characters, or leave it blank.")
-    organiser = Organiser(id=1, name=name.strip()[:200] or "Organiser",
-                          password_hash=hash_password(password) if password else None)
-    db.add(organiser)
+        return render(request, "setup_password.html", 400, steps=WIZARD_STEPS,
+                     error="Password must be 8+ characters, or leave it blank.")
+    organiser.password_hash = hash_password(password) if password else None
     db.commit()
-    request.session["authenticated"] = True
+    return RedirectResponse("/setup/connection", 303)
+
+
+@app.get("/setup/connection", response_class=HTMLResponse)
+def setup_connection(request: Request, db: Session = Depends(get_db)):
+    organiser = get_organiser(db)
+    if not organiser:
+        return RedirectResponse("/setup", 303)
+    if organiser.setup_complete:
+        return RedirectResponse("/", 303)
+    return render(request, "setup_connection.html", steps=WIZARD_STEPS, link=link_health(db))
+
+
+@app.post("/setup/finish")
+def setup_finish(db: Session = Depends(get_db)):
+    organiser = get_organiser(db)
+    if not organiser:
+        return RedirectResponse("/setup", 303)
+    organiser.setup_complete = True
+    db.commit()
     return RedirectResponse("/dashboard", 303)
 
 
@@ -223,9 +300,18 @@ def dashboard(request: Request, organiser: Organiser = Depends(current_organiser
 @app.post("/dashboard/events")
 def create_event(name: str = Form(...), event_date: str = Form(""),
                  organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
-    event = Event(name=name.strip()[:200] or "Untitled event", event_date=event_date[:20])
+    # Studio defaults (docs/13 O1 step 2): a new event starts with the accent and
+    # logo chosen during first run, not the schema's own hardcoded fallback --
+    # the organiser can still override either from O3 "Look" afterward.
+    event = Event(name=name.strip()[:200] or "Untitled event", event_date=event_date[:20],
+                 accent_color=organiser.default_accent_color)
     db.add(event)
     db.commit()
+    logo_path = storage.organiser_logo_path()
+    if logo_path.exists():
+        storage.save_branding_image(event.id, "logo", logo_path.read_bytes())
+        event.logo = "logo"
+        db.commit()
     return RedirectResponse(f"/dashboard/events/{event.id}", 303)
 
 

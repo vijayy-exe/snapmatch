@@ -5,11 +5,11 @@ import pytest
 
 from app.db import Guest, Photo
 
-from .conftest import FIXTURES, make_event, make_organiser
+from .conftest import FIXTURES, make_event, make_organiser, setup_via_wizard
 
 
 def _setup_event(admin_client):
-    admin_client.post("/setup", data={"name": "Studio", "password": ""})
+    setup_via_wizard(admin_client)
     resp = admin_client.post("/dashboard/events", data={"name": "Priya and Arjun"})
     return resp.url.path.rsplit("/", 1)[-1]
 

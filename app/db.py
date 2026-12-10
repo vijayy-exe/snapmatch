@@ -36,6 +36,14 @@ class Organiser(Base):
     # Unset (None) means the admin app needs no password to open -- true by default, since
     # admin never leaves 127.0.0.1. Set one for a shared/public laptop.
     password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # "Studio defaults" (docs/13 O1 step 2): the accent a newly created event starts
+    # with. The matching logo default is a file, not a column -- see
+    # app/storage.py organiser_logo_path().
+    default_accent_color: Mapped[str] = mapped_column(String(20), default="#7A4E2D")
+    # False only while docs/13 O1's first-run wizard is still in progress. True by
+    # default so every test/tool that builds an Organiser directly (not through the
+    # wizard route) gets a profile that behaves as already set up.
+    setup_complete: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

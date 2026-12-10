@@ -1,5 +1,50 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T13 First run wizard -- 10 Dec 2026
+
+O1 (docs/13): the old `/setup` was one plain page (name + optional password,
+no design system, not even `ui.*` macros) that skipped straight to the empty
+dashboard. Replaced with the real 4-screen flow the doc describes --
+`/setup` (welcome), `/setup/profile` (name, logo, accent -- "studio
+defaults"), `/setup/password` (optional), `/setup/connection` (live tunnel
+status, `link_health()` reused from the O2 header dot) -- ending in
+`POST /setup/finish`, whose "Create your first event" button lands on
+`/dashboard`, where the empty-state create-event form already lives (no need
+to duplicate it inside the wizard).
+
+**Schema**: new migration `65576a97eadc` adds `organiser.default_accent_color`
+and `organiser.setup_complete`. The second one matters for the live wedding
+install specifically: it defaults **true** via `server_default`, so an
+organiser row that already went through the old one-page setup is never sent
+through this wizard on its next launch -- only a brand-new organiser (created
+mid-wizard with `setup_complete=False` explicitly) sees it, and `root()`
+resumes it at `/setup/password` if abandoned partway. A new event now starts
+with the organiser's `default_accent_color` and, if a studio logo was
+uploaded, a copy of it (`app/storage.py` `organiser_logo_path()` /
+`save_organiser_logo()`, parallel to per-event branding storage, factored
+through a shared `_save_resized_jpeg()` helper).
+
+**Test impact**: the old single-shot `admin_client.post("/setup", data={...})`
+pattern, used by ~6 unrelated tests purely to bootstrap an organiser, no
+longer exists as one call. Added `tests/conftest.py` `setup_via_wizard()`
+(drives the real 3-step POST chain through `admin_client`) for tests that
+want a real HTTP-level organiser, and switched the ones that only needed a
+row in the database to `make_organiser(db)` directly -- that fixture already
+defaults `setup_complete=True`, so it still goes straight to the dashboard.
+New wizard-specific tests in `tests/test_admin_flow.py`: resume/skip
+behavior, studio defaults applied to a new event, password-length
+validation, connection step's live.
+
+**Live-verified**: a real `python -m app.run`, `curl`'d through the whole
+chain (welcome -> profile -> password -> connection -> finish -> dashboard)
+with real cookies, not just `TestClient`. `pytest -q`: 180 passed, 4 skipped.
+
+**Noticed, not fixed (out of this task's scope)**: `app/templates/login.html`
+still uses dead pre-T3 CSS classes (`.card.narrow`, `.btn`, `.muted` --
+`.narrow` is not defined anywhere in `app.css`), so it renders essentially
+unstyled. `setup.html` had the same problem before this task replaced it
+entirely; `login.html` is the one page T3's design-system migration missed.
+
 ## T15 System health screen -- 10 Dec 2026
 
 O10 (docs/13): CPU/memory/disk via `psutil` (works on Windows, unlike

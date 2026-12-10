@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from app import lifecycle
 
+from .conftest import setup_via_wizard
+
 
 def _setup_organiser(admin_client):
-    admin_client.post("/setup", data={"name": "Test Studio", "password": ""})
+    setup_via_wizard(admin_client, name="Test Studio")
 
 
 def test_stop_404s_when_nothing_registered_a_handler(admin_client):

@@ -92,22 +92,34 @@ def delete_event(event_id: int) -> None:
 BRANDING_NAMES = ("cover", "logo")
 
 
-def save_branding_image(event_id: int, name: str, data: bytes) -> None:
-    if name not in BRANDING_NAMES:
-        raise ValueError(name)
+def _save_resized_jpeg(data: bytes, path: Path, max_size: int = 1600, quality: int = 88) -> None:
     try:
         img = Image.open(io.BytesIO(data))
         img.verify()
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
     except Exception as exc:  # noqa: BLE001
         raise ValueError("Not a readable image") from exc
-    img.thumbnail((1600, 1600))
-    folder = event_dir(event_id) / "branding"
-    folder.mkdir(parents=True, exist_ok=True)
-    img.save(folder / f"{name}.jpg", "JPEG", quality=88)
+    img.thumbnail((max_size, max_size))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, "JPEG", quality=quality)
+
+
+def save_branding_image(event_id: int, name: str, data: bytes) -> None:
+    if name not in BRANDING_NAMES:
+        raise ValueError(name)
+    _save_resized_jpeg(data, branding_path(event_id, name))
 
 
 def branding_path(event_id: int, name: str) -> Path:
     if name not in BRANDING_NAMES:
         raise ValueError(name)
     return event_dir(event_id) / "branding" / f"{name}.jpg"
+
+
+# ---------- organiser studio defaults (docs/13 O1 "First run" step 2) ----------
+def organiser_logo_path() -> Path:
+    return settings.data_dir / "organiser" / "logo.jpg"
+
+
+def save_organiser_logo(data: bytes) -> None:
+    _save_resized_jpeg(data, organiser_logo_path())
