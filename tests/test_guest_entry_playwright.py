@@ -151,6 +151,28 @@ def test_g1_event_closed_shows_banner(db, live_guest_server, page):
     assert "no longer taking new guests" in page.inner_text("body")
 
 
+def test_g1_pin_gates_the_start_button_and_wrong_pin_shows_right_copy(db, live_guest_server, page):
+    # T19 (docs/17): client-side gating (the button must stay disabled until a
+    # 4-digit PIN is typed) is only observable with real JS, same reasoning as
+    # the consent-box gating this file already covers elsewhere.
+    url = _event_url(db, live_guest_server, pin_enabled=True, guest_pin="1234")
+    page.goto(url, wait_until="networkidle")
+    page.check("#consentBox")
+    page.check("#adultBox")
+    assert page.is_disabled("#startSelfieBtn")  # PIN not typed yet
+
+    page.fill("#pinInput", "000")  # only 3 digits
+    assert page.is_disabled("#startSelfieBtn")
+
+    page.fill("#pinInput", "0000")  # wrong, but 4 digits -- button should enable
+    assert not page.is_disabled("#startSelfieBtn")
+    page.click("#startSelfieBtn")
+    page.wait_for_selector("#stepSelfie:not([hidden])")
+    _submit_image_bytes(page, (FIXTURES / "obama2.jpg").read_bytes())
+    page.wait_for_selector("#selfieErrorBanner:not([hidden])", timeout=15000)
+    assert "PIN is not right" in page.inner_text("#selfieErrorBanner")
+
+
 def test_g1_tamil_toggle_renders_real_tamil_text(db, live_guest_server, page):
     # T17: a real browser, not just the key-parity/placeholder checks in
     # tests/test_i18n.py -- catches anything only visible once the JSON actually

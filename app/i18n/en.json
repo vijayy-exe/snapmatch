@@ -12,6 +12,8 @@
   "g1_returning_guest_restart": "Not you? Start again",
   "g1_event_closed": "This event is no longer taking new guests. If you already joined, open your saved link.",
   "g1_event_not_found": "This event link is not valid.",
+  "g1_pin_label": "Event PIN (from your table card)",
+  "g1_error_wrong_pin": "That PIN is not right. Check your table card and try again.",
 
   "g2_tip": "Face the camera, good light, no sunglasses.",
   "g2_use_photo": "Use this photo",

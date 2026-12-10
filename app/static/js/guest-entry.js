@@ -84,13 +84,16 @@
   // ---------- G1: consent gating ----------
   const consentBox = document.getElementById("consentBox");
   const adultBox = document.getElementById("adultBox");
+  const pinInput = document.getElementById("pinInput");  // only present when event.pin_enabled (docs/17)
   const startBtn = document.getElementById("startSelfieBtn");
   function updateStartEnabled() {
     if (!startBtn) return;
-    startBtn.disabled = !(consentBox?.checked && adultBox?.checked);
+    const pinOk = !pinInput || pinInput.value.length === 4;
+    startBtn.disabled = !(consentBox?.checked && adultBox?.checked && pinOk);
   }
   consentBox?.addEventListener("change", updateStartEnabled);
   adultBox?.addEventListener("change", updateStartEnabled);
+  pinInput?.addEventListener("input", updateStartEnabled);
 
   const stepSelfie = document.getElementById("stepSelfie");
   const stepFinding = document.getElementById("stepFinding");
@@ -274,6 +277,7 @@
       }
       fd.append("consent", "on");
       fd.append("adult", "on");
+      if (pinInput) fd.append("pin", pinInput.value);
       const res = await fetch(`/api/e/${EVENT.publicId}/selfie`, { method: "POST", body: fd });
       const body = await res.json().catch(() => ({}));
       clearTimeout(stillLookingTimer);
@@ -289,6 +293,7 @@
           too_small: "g2_error_too_small",
           blurry: "g2_error_blurry",
           rate_limit: "g2_error_rate_limit",
+          wrong_pin: "g1_error_wrong_pin",
         }[body.error] || "g2_error_generic";
         showError(t(key));
         return;

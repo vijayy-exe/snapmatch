@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import secrets
 import shutil
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -213,6 +214,12 @@ def event_or_404(event_id: int, db: Session) -> Event:
     return event
 
 
+def generate_guest_pin() -> str:
+    """A plain 4-digit code (docs/17) -- not secret-strength on purpose, it is
+    printed in the open on table cards; see Event.guest_pin's docstring."""
+    return f"{secrets.randbelow(10000):04d}"
+
+
 def disk_status() -> dict:
     try:
         usage = shutil.disk_usage(settings.data_dir)
@@ -420,7 +427,8 @@ def update_settings(event_id: int, name: str = Form(...), event_date: str = Form
                     show_branding_footer: str = Form("on"), delivery_email: str = Form("off"),
                     guest_zip_size: str = Form("web"), retention_days: int = Form(60),
                     guest_view_until: str = Form(""), match_threshold: float = Form(0.55),
-                    guests_open: str = Form("off"), organiser: Organiser = Depends(current_organiser),
+                    guests_open: str = Form("off"), pin_enabled: str = Form("off"),
+                    organiser: Organiser = Depends(current_organiser),
                     db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
     event.name = name.strip()[:200] or event.name
@@ -445,8 +453,19 @@ def update_settings(event_id: int, name: str = Form(...), event_date: str = Form
     # which dumped hundreds of weak matches into "Is this you?" candidates.
     event.maybe_threshold = min(0.75, event.match_threshold + settings.maybe_gap)
     event.guests_open = guests_open == "on"
+    event.pin_enabled = pin_enabled == "on"
+    if event.pin_enabled and not event.guest_pin:
+        event.guest_pin = generate_guest_pin()
     db.commit()
     return RedirectResponse(f"/dashboard/events/{event.id}", 303)
+
+
+@app.post("/dashboard/events/{event_id}/pin/regenerate")
+def regenerate_pin(event_id: int, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
+    event = event_or_404(event_id, db)
+    event.guest_pin = generate_guest_pin()
+    db.commit()
+    return RedirectResponse(f"/dashboard/events/{event.id}/edit", 303)
 
 
 @app.post("/dashboard/events/{event_id}/branding/{name}")

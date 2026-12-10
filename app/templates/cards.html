@@ -33,6 +33,7 @@
     <img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code">
     <div class="line">Scan &middot; selfie &middot; see your photos</div>
     {% if event.tamil_enabled %}<div class="line">ஸ்கேன் &middot; செல்ஃபி &middot; உங்கள் படங்களைப் பாருங்கள்</div>{% endif %}
+    {% if event.pin_enabled %}<div class="line" style="font-weight:600">Event PIN: {{ event.guest_pin }}</div>{% endif %}
   </div>
   {% endfor %}
 </div>

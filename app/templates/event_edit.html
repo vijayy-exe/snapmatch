@@ -84,6 +84,7 @@
             <option value="original" {{ "selected" if event.guest_zip_size == "original" else "" }}>Phone size and original quality</option>
           </select>
         </label>
+        <label class="checkbox-row"><input type="checkbox" name="pin_enabled" {{ "checked" if event.pin_enabled else "" }}><span>Require an event PIN to join (docs/17) -- print it only on table cards, never the poster</span></label>
       </section>
 
       <section class="card">
@@ -108,6 +109,21 @@
 
       {{ ui.button("Save changes", type="submit", full=true, size="lg") }}
     </form>
+
+    {% if event.pin_enabled %}
+    <section class="card">
+      <h2 class="h2">Event PIN</h2>
+      <p class="text-small text-muted" style="margin-bottom:var(--s3)">
+        Guests enter this on the welcome screen before taking a selfie. Print it only on table cards (O8 Share kit) --
+        never the poster, which anyone passing by could see or photograph.
+      </p>
+      <p style="font-family:var(--font-display);font-size:2rem;letter-spacing:0.2em;margin-bottom:var(--s3)">{{ event.guest_pin }}</p>
+      <form method="post" action="/dashboard/events/{{ event.id }}/pin/regenerate"
+           onsubmit="return confirm('Generate a new PIN? The old one will stop working -- guests who already joined keep their gallery.')">
+        {{ ui.button("Generate new PIN", variant="secondary", type="submit") }}
+      </form>
+    </section>
+    {% endif %}
 
     <section class="card">
       <h2 class="h2">Backup and export</h2>

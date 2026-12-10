@@ -80,6 +80,7 @@ def export_event_zip(db: Session, event: Event):
             "retention_days": event.retention_days, "guest_view_until": event.guest_view_until,
             "match_threshold": event.match_threshold, "maybe_threshold": event.maybe_threshold,
             "guests_open": event.guests_open,
+            "pin_enabled": event.pin_enabled, "guest_pin": event.guest_pin,
         },
         "photos": [{
             "key": p.storage_key, "original_name": p.original_name, "sha1": p.sha1, "status": p.status,
@@ -170,6 +171,8 @@ def import_event_zip(db: Session, data: bytes) -> Event:
         retention_days=ev["retention_days"], guest_view_until=ev["guest_view_until"],
         match_threshold=ev["match_threshold"], maybe_threshold=ev["maybe_threshold"],
         guests_open=ev["guests_open"],
+        # .get() with a default: older exports (before T19) never had these keys.
+        pin_enabled=ev.get("pin_enabled", False), guest_pin=ev.get("guest_pin", ""),
     )
     db.add(event)
     try:

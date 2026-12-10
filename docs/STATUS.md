@@ -1,5 +1,46 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## T19 Event PIN -- half of the two docs/17 mitigations -- 11 Dec 2026
+
+docs/17 "Open risk: someone uses another person's photo" lists **two** Phase 2
+mitigations. Only the first is done:
+
+- **Done: event PIN.** Opt-in per event (`Event.pin_enabled`/`guest_pin`,
+  migration `cdb7c88d0e10`, default off -- same style as `tamil_enabled`).
+  Turning it on in O3 "Guests" auto-generates a plain 4-digit code
+  (`generate_guest_pin()`); a "Generate new PIN" button on the event edit
+  page replaces it without touching guests who already joined. Guests see a
+  PIN field on G1 only when enabled (`guest_form.html`, gated client-side in
+  `guest-entry.js` the same way consent/adult already are), checked
+  server-side in `api_selfie` against `event.guest_pin`, rate-limited
+  **separately** from the selfie-submission limit (10 attempts / 10 min; a
+  mistyped PIN shouldn't burn a selfie attempt, and a PIN guess shouldn't get
+  a free one either -- plain 4-digit arithmetic makes a hard cap necessary,
+  not just polite). Printed **only on table cards** (`cards.html`), never the
+  poster (`poster.html` deliberately has no PIN at all) -- the whole point
+  being that someone who only ever saw the QR on social media never sees the
+  PIN either. `app/export_import.py`'s manifest carries both fields now
+  (`.get()` defaults so older exports without them still import fine).
+
+- **Not done: liveness.** docs/17's own text flags this one itself --
+  "**[needs design and its own accuracy test]**" -- a short front-camera
+  video with a head turn, checked on the laptop. Left alone deliberately:
+  there is no accuracy-test harness or real recorded test videos to validate
+  any implementation against here (the same class of gap as T10's threshold
+  tuning and T18's R2/R3 benchmarks -- both already blocked on data this
+  environment doesn't have), and shipping an unvalidated anti-spoofing check
+  risks doing the opposite of its job: blocking real guests, or not actually
+  stopping a static-photo attack, with no way to tell which from here. Needs
+  Vijay's own design call (what "a head turn" means precisely, what signal
+  proves it) plus real test footage before it can be built honestly.
+
+**Live-verified**: a real Playwright test
+(`test_g1_pin_gates_the_start_button_and_wrong_pin_shows_right_copy`) in a
+real browser -- the start button stays disabled until 4 digits are typed,
+and a wrong PIN shows the right error copy after a real round trip through
+`/api/e/<id>/selfie`. `pytest -q`: 221 passed, 4 skipped
+(`tests/test_event_pin.py` 11 new).
+
 ## T14 Updates -- 10 Dec 2026
 
 docs/15 "Updates", all four bullets:

@@ -43,6 +43,11 @@ _zip_active = 0
 # higher number (60 per 10 min) tuned in doc 16 -- SNAP_GUEST_RATE_LIMIT lets the
 # organiser raise it for that case without a code change.
 SELFIE_RATE_WINDOW = 600
+# docs/17 "Open risk": the PIN is only 4 digits, so attempts must be capped hard
+# enough that brute-forcing all 10,000 values is impractical -- a legitimate
+# guest mistyping it a few times never comes close to this.
+PIN_RATE_LIMIT = 10
+PIN_RATE_WINDOW = 600
 
 
 @asynccontextmanager
@@ -123,7 +128,8 @@ def _check_frame(result) -> str | None:
 
 @app.post("/api/e/{public_id}/selfie")
 async def api_selfie(public_id: str, request: Request, selfie: list[UploadFile] = File(...),
-                     consent: str = Form("off"), adult: str = Form("off"), db: Session = Depends(get_db)):
+                     consent: str = Form("off"), adult: str = Form("off"), pin: str = Form(""),
+                     db: Session = Depends(get_db)):
     """docs/14 API table. No email here -- docs/11: email is an optional extra
     captured later (G4/G8), never required to get a gallery. A new guest row (and
     token) is created every time; there is no longer an (event, email) identity to
@@ -151,6 +157,16 @@ async def api_selfie(public_id: str, request: Request, selfie: list[UploadFile] 
 
     if not event.guests_open:
         return fail("event_closed", "The photographer has closed photo requests for this event.", 403)
+    if event.pin_enabled:
+        # Rate-limited separately from the selfie limit above (docs/17 "Open risk"):
+        # a guest mistyping the PIN should not burn through their selfie attempts,
+        # and a PIN guesser should not get free selfie attempts either.
+        try:
+            rate_limit(request, "event-pin", PIN_RATE_LIMIT, PIN_RATE_WINDOW)
+        except HTTPException:
+            return fail("rate_limit", "Please wait a few minutes and try again.", 429)
+        if pin.strip() != event.guest_pin:
+            return fail("wrong_pin", "That PIN is not right. Check your table card and try again.")
     if consent != "on" or adult != "on":
         return fail("consent_required", "Please tick both boxes to continue.")
     if not selfie:

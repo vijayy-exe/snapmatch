@@ -64,6 +64,12 @@ class Event(Base):
         Float, default=lambda: settings.match_threshold + settings.maybe_gap)
     retention_days: Mapped[int] = mapped_column(Integer, default=lambda: settings.default_retention_days)
     guests_open: Mapped[bool] = mapped_column(Boolean, default=True)
+    # docs/17 "Open risk": a PIN printed only on table cards (never the poster),
+    # so a QR photo seen away from the venue isn't enough to join. Plain text, not
+    # hashed -- it is printed in the open by design, not a secret worth protecting
+    # at rest; see app/guest/app.py's rate limit on guessing it.
+    pin_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    guest_pin: Mapped[str] = mapped_column(String(10), default="")
     # Branding (docs/12-design-system.md "Branding and white label")
     subtitle: Mapped[str] = mapped_column(String(300), default="")
     accent_color: Mapped[str] = mapped_column(String(20), default="#7A4E2D")

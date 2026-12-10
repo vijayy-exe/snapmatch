@@ -85,6 +85,13 @@
     <span data-i18n="g1_adult_label"></span>
   </label>
 
+  {% if event.pin_enabled %}
+  <label class="field">
+    <span class="field-label" data-i18n="g1_pin_label"></span>
+    <input type="text" id="pinInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+  </label>
+  {% endif %}
+
   <button type="button" id="startSelfieBtn" class="btn btn-full btn-lg" disabled data-i18n="g1_cta"
          style="margin-top:var(--s4)"></button>
 </div>
