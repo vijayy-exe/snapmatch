@@ -10,6 +10,15 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
 }
 @font-face {
+  /* Couple's names on the guest welcome screen and poster (visual upgrade Part 1). */
+  font-family: "Fraunces";
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/static/fonts/fraunces-500italic-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
   font-family: "Inter";
   font-style: normal;
   font-weight: 400;
@@ -99,8 +108,19 @@
   --r-photo: 4px;
   --sh-1: 0 1px 2px rgb(0 0 0 / 0.06);
   --sh-2: 0 8px 24px rgb(0 0 0 / 0.12);
-  --motion-fast: 150ms ease-out;
-  --motion-sheet: 250ms ease-out;
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+  --dur-1: 150ms;
+  --dur-2: 250ms;
+  --motion-fast: var(--dur-1) var(--ease-out);
+  --motion-sheet: var(--dur-2) var(--ease-out);
+
+  /* Gallery and viewer sit on near-black in both themes so photos lead
+     (visual upgrade "Direction"): a fixed pair, not theme-swapped. */
+  --ink-photo: #0E0D0C;
+  --scrim: linear-gradient(to top, rgb(0 0 0 / 0.75), rgb(0 0 0 / 0) 60%);
+
+  /* Guest sticky bottom bars clear the iOS home-indicator safe area. */
+  --safe-b: env(safe-area-inset-bottom, 0px);
 
   /* Layout */
   --content-max-dashboard: 1120px;
@@ -144,5 +164,7 @@
   :root {
     --motion-fast: 0ms;
     --motion-sheet: 0ms;
+    --dur-1: 0ms;
+    --dur-2: 0ms;
   }
 }

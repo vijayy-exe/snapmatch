@@ -5,6 +5,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}SnapMatch{% endblock %}</title>
+<!-- Visual upgrade Part 1.2: the two weights and the one Fraunces style every
+     page uses above the fold, preloaded so the first paint isn't blocked on
+     discovering them via the stylesheet. Tamil is not preloaded -- it only
+     loads for guests who switch language, most pages never need it. -->
+<link rel="preload" href="/static/fonts/inter-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-500-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/fraunces-500-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 {% block head %}{% endblock %}

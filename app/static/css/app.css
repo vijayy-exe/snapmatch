@@ -23,7 +23,30 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 img, svg { max-width: 100%; }
-a { color: var(--accent); }
+a { color: var(--accent); text-decoration: none; }
+a:hover, a:focus-visible { text-decoration: underline; }
+
+/* Every interactive element gets a visible, consistent ring (visual upgrade
+   Part 1.5) -- a baseline for anything below that doesn't set its own more
+   specific one (.btn, .field input, .toggle already do, and win on specificity). */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Tamil (visual upgrade Part 1.3): longer words need more line height and no
+   added letter-spacing; display sizes come down since Tamil runs wider than
+   Latin at the same point size. :lang(ta) matches document.documentElement.lang,
+   which app/static/js/guest-entry.js's toggle sets directly. */
+:lang(ta) { line-height: 1.65; }
+:lang(ta) h1, :lang(ta) .h1, :lang(ta) .display, :lang(ta) h2, :lang(ta) .h2 {
+  line-height: 1.35;
+  letter-spacing: normal;
+}
+:lang(ta) .display { font-size: calc(var(--fs-display) * 0.85); }
+:lang(ta) .h1 { font-size: calc(var(--fs-h1) * 0.85); }
+:lang(ta) .text-micro { letter-spacing: normal; text-transform: none; }
 
 h1, .h1 { font-family: var(--font-display); font-weight: 500; font-size: var(--fs-h1); line-height: var(--lh-h1); margin: 0 0 var(--s2); }
 .display { font-family: var(--font-display); font-weight: 500; font-size: var(--fs-display); line-height: var(--lh-display); margin: 0 0 var(--s2); }
@@ -38,6 +61,7 @@ h2, .h2 { font-family: var(--font-ui); font-weight: 600; font-size: var(--fs-h2)
 .page-guest { max-width: var(--content-max-guest); margin: 0 auto; padding: var(--s4); }
 @media (min-width: 600px) {
   .page-dashboard, .page-guest { padding-left: var(--s5); padding-right: var(--s5); }
+  .btn-sticky-bottom { margin-left: calc(-1 * var(--s5)); margin-right: calc(-1 * var(--s5)); padding-left: var(--s5); padding-right: var(--s5); }
 }
 .icon { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; vertical-align: -0.2em; }
 .icon-lg { width: 2em; height: 2em; }
@@ -49,25 +73,29 @@ h2, .h2 { font-family: var(--font-ui); font-weight: 600; font-size: var(--fs-h2)
   justify-content: center;
   gap: var(--s2);
   min-height: 44px;
-  padding: 0 var(--s4);
+  padding: var(--s2) var(--s4);
   border-radius: var(--r-md);
   border: 1px solid transparent;
   font: inherit;
   font-weight: 600;
   font-size: var(--fs-body);
+  line-height: 1.25;
+  text-align: center;
   cursor: pointer;
   text-decoration: none;
-  transition: background var(--motion-fast), border-color var(--motion-fast), opacity var(--motion-fast);
+  transition: background var(--motion-fast), border-color var(--motion-fast), opacity var(--motion-fast), transform var(--dur-1) var(--ease-out);
   background: var(--accent);
   color: var(--on-accent);
 }
-.btn:hover { opacity: 0.92; }
+.btn:hover { opacity: 0.92; text-decoration: none; }
+.btn:active { transform: scale(0.98); }
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { .btn:active { transform: none; } }
 .btn-secondary { background: var(--surface-2); color: var(--text); }
 .btn-ghost { background: transparent; color: var(--text); border-color: var(--border); }
 .btn-danger { background: var(--danger); color: #fff; }
-.btn-lg { min-height: 52px; font-size: 1.0625rem; padding: 0 var(--s5); }
+.btn-lg { min-height: 52px; font-size: 1.0625rem; padding: var(--s2) var(--s5); }
 .btn-full { width: 100%; }
 .btn-loading { position: relative; color: transparent !important; pointer-events: none; }
 .btn-loading::after {
@@ -82,11 +110,18 @@ h2, .h2 { font-family: var(--font-ui); font-weight: 600; font-size: var(--fs-h2)
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* On phones, a guest page's primary button sticks to the bottom (docs/12). */
+/* On phones, a guest page's primary button sticks to the bottom (docs/12).
+   A full-width bar, not just the button itself, so it reads as a fixed
+   control strip and clears the iOS home-indicator safe area underneath it. */
 .btn-sticky-bottom {
   position: sticky;
-  bottom: var(--s4);
-  margin-top: var(--s4);
+  bottom: 0;
+  left: 0;
+  right: 0;
+  margin: var(--s4) calc(-1 * var(--s4)) 0;
+  padding: var(--s3) var(--s4) calc(var(--s3) + var(--safe-b));
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
 /* Text field */
