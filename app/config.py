@@ -17,6 +17,56 @@ def _default_data_dir() -> Path:
     return Path.home() / ".local" / "share" / "snapmatch"
 
 
+def _load_dotenv(path: Path) -> None:
+    """Read ``.env`` into the environment, if it exists.
+
+    ``.env.example``'s first line has always said "Copy to .env and fill in", and
+    ``relay/README.md`` tells the organiser to put ``SNAP_RELAY_URL`` there -- but until
+    2026-12-18 nothing in the codebase read the file. Following the documented instruction
+    therefore did nothing at all, and the failure was silent: settings fell back to their
+    defaults, so the guest QR encoded ``http://localhost:8000`` and simply did not work from
+    a phone. A config mechanism that is documented but not implemented is worse than one that
+    is absent, because the user has no reason to look for the fault anywhere else.
+
+    Written here rather than taking a ``python-dotenv`` dependency: this is fifteen lines, the
+    project deliberately keeps its dependency list short, and the packaged app ships whatever
+    is in ``requirements.txt``.
+
+    **A real environment variable always wins.** The file is a convenience for a developer's
+    own machine; an explicitly exported variable is a deliberate override, and the launcher
+    and the test suite both rely on being able to set one.
+    """
+    # The test suite declares its whole environment in tests/conftest.py, deliberately
+    # before it imports anything from app. A developer's .env filling in whatever conftest
+    # did not set would make results depend on an untracked local file -- the suite would
+    # pass here and fail on another machine, which is a worse failure than the one this
+    # loader fixes. Opt out by sentinel rather than by listing variables, so a setting
+    # added later cannot quietly start leaking in.
+    if os.environ.get("SNAP_SKIP_DOTENV"):
+        return
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        name = name.strip()
+        if not name or name in os.environ:
+            continue
+        value = value.strip()
+        # Inline comments: ".env.example" writes them after the value, so " #" ends a value.
+        # Only when preceded by whitespace, since a '#' can legitimately sit inside a secret.
+        if " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        os.environ[name] = value
+
+
+_load_dotenv(BASE_DIR / ".env")
+
+
 def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
 

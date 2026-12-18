@@ -19,6 +19,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 _TMP_DATA = Path(tempfile.mkdtemp(prefix="snapmatch2-test-"))
+# Before any app import: the suite owns its environment, so a developer's .env must not
+# fill in anything left unset here (app/config.py's _load_dotenv honours this).
+os.environ["SNAP_SKIP_DOTENV"] = "1"
 os.environ["SNAP_DATA_DIR"] = str(_TMP_DATA)
 os.environ["SNAP_MODELS_DIR"] = str(ROOT / "models")
 os.environ["SNAP_START_WORKER"] = "0"

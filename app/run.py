@@ -72,6 +72,20 @@ async def _serve() -> None:
 
 
 def run() -> None:
+    # Configure logging here as well as in launcher.py. Until 2026-12-18 only the
+    # *packaged* launcher called basicConfig, so running from source -- which is how the
+    # wedding itself runs (docs/18 Phase 1: "Runs from source on Vijay's Mac") -- left the
+    # root logger with no handlers and silently discarded every log.info in the app.
+    #
+    # That is not a cosmetic gap. `api_selfie` logs the exact reason it rejected a selfie
+    # ("no_face", "too_small", "blurry"), and with no handler that line went nowhere: a guest
+    # saw "We could not see a face", and there was no way for the organiser to find out which
+    # check actually fired. On the night, that is the difference between fixing the lighting
+    # in a minute and not knowing what is wrong at all.
+    #
+    # force=False so an embedding caller (the launcher, a test) that already configured
+    # logging keeps its own setup.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     asyncio.run(_serve())
 
 
