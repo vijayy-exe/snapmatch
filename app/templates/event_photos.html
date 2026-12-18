@@ -33,6 +33,10 @@
     <div id="uploadProgress" hidden>{{ ui.progress(pct=0, text="Uploading...") }}</div>
   </form>
 
+  {% if import_result %}
+  <div style="margin-top:var(--s4)">{{ ui.banner(import_result.text, import_result.kind) }}</div>
+  {% endif %}
+
   <div class="import-forms" style="margin-top:var(--s5)">
     <form method="post" action="/dashboard/events/{{ event.id }}/photos/import-folder">
       <label class="field">
@@ -49,7 +53,12 @@
         <span class="help">Checked every 10s for new files. Leave blank to turn off.</span>
       </label>
       {{ ui.button("Save", variant="secondary", type="submit") }}
-      {% if event.watch_folder %}<span class="text-small text-muted" style="margin-left:var(--s2)">Watching: {{ event.watch_folder }}</span>{% endif %}
+      {% if event.watch_folder %}
+      <p class="text-small text-muted" style="margin-top:var(--s2)">
+        Watching <code>{{ event.watch_folder }}</code> &middot; new files appear here within 10 seconds.
+        {% if counts and counts.get("all") %}{{ counts["all"] }} photo{{ "" if counts["all"] == 1 else "s" }} in this event so far.{% endif %}
+      </p>
+      {% endif %}
     </form>
   </div>
 </div>

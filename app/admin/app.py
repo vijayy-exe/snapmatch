@@ -3,6 +3,7 @@ binds to 127.0.0.1 only (docs/11 architecture rule 1)."""
 from __future__ import annotations
 
 import io
+import logging
 import os
 import secrets
 import shutil
@@ -19,6 +20,10 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import backup, export_import, importing, lifecycle, links, mailer, network, pool, rate, storage, tunnel, updates
+
+log = logging.getLogger("snapmatch.admin")
+
+
 from ..auth import check_password, current_organiser, get_organiser, hash_password
 from ..config import BASE_DIR, settings
 from ..db import Event, Face, Guest, Match, Organiser, Photo, get_db, init_db
@@ -435,6 +440,7 @@ def update_settings(event_id: int, name: str = Form(...), event_date: str = Form
                     organiser: Organiser = Depends(current_organiser),
                     db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
+    previous_status = event.status
     event.name = name.strip()[:200] or event.name
     event.event_date = event_date[:20]
     if status in EVENT_STATUSES:
@@ -460,7 +466,17 @@ def update_settings(event_id: int, name: str = Form(...), event_date: str = Form
     event.pin_enabled = pin_enabled == "on"
     if event.pin_enabled and not event.guest_pin:
         event.guest_pin = generate_guest_pin()
+    became_live = event.status == "live" and previous_status != "live"
     db.commit()
+    if became_live:
+        # The relay maps one public_id to one target, and until now it only ever
+        # learned that mapping at tunnel start-up -- so an event switched to live
+        # afterwards had a QR pointing at a public_id the relay had never heard of.
+        # Registering here is what makes "set it live" actually mean live.
+        manager = tunnel.get_active_manager()
+        if manager and not manager.register_events():
+            log.warning("event %s went live but relay registration did not succeed: %s",
+                        event.id, manager.relay_last_error)
     return RedirectResponse(f"/dashboard/events/{event.id}", 303)
 
 
@@ -519,6 +535,31 @@ def filtered_photos_query(event: Event, filter_name: str):
     return q.order_by(Photo.id.desc())
 
 
+def _import_result(request: Request) -> dict | None:
+    """Parse the import outcome out of the query string, or None if this is a plain view."""
+    q = request.query_params
+    if "error" in q:
+        reasons = {"not_a_folder": "That folder does not exist, or is not a folder."}
+        return {"kind": "error", "text": reasons.get(q["error"], f"Import failed: {q['error']}")}
+    if "saved" not in q:
+        return None
+    def n(key: str) -> int:
+        try:
+            return int(q.get(key, 0))
+        except ValueError:
+            return 0
+    saved, duplicate, invalid = n("saved"), n("duplicate"), n("invalid")
+    parts = [f"{saved} imported"]
+    if duplicate:
+        parts.append(f"{duplicate} already there")
+    if invalid:
+        parts.append(f"{invalid} could not be read")
+    kind = "success" if saved else ("warning" if duplicate or invalid else "info")
+    if not saved and not duplicate and not invalid:
+        return {"kind": "warning", "text": "No images found in that folder."}
+    return {"kind": kind, "text": ", ".join(parts) + "."}
+
+
 @app.get("/dashboard/events/{event_id}/photos", response_class=HTMLResponse)
 def event_photos_page(event_id: int, request: Request, filter: str = "all",
                       organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
@@ -528,8 +569,14 @@ def event_photos_page(event_id: int, request: Request, filter: str = "all",
     photos = db.scalars(filtered_photos_query(event, filter).limit(300)).all()
     counts = {name: db.scalar(select(func.count()).select_from(filtered_photos_query(event, name).subquery())) or 0
              for name in PHOTO_FILTERS}
+    # Import result, carried back from the redirect. Until 2026-12-18 import-folder
+    # redirected here with ?saved=&duplicate=&invalid= (or ?error=) and the page showed
+    # none of it: a successful import of 300 photos and a mistyped path looked exactly
+    # the same -- the page simply reloaded. "It isn't working" was the reasonable
+    # conclusion, and it was wrong; the import had worked every time.
     return render(request, "event_photos.html", organiser=organiser, event=event, photos=photos,
-                  active_filter=filter, counts=counts, disk=disk_status())
+                  active_filter=filter, counts=counts, disk=disk_status(),
+                  import_result=_import_result(request))
 
 
 @app.post("/dashboard/events/{event_id}/photos")
