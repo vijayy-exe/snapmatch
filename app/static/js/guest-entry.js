@@ -37,6 +37,9 @@
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       el.textContent = t(el.getAttribute("data-i18n"));
     });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria")));
+    });
     document.querySelectorAll("[data-lang]").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-lang") === lang);
     });
@@ -111,14 +114,45 @@
   const errorBanner = document.getElementById("selfieErrorBanner");
   const usePhotoBtn = document.getElementById("usePhotoBtn");
   const retakeBtn = document.getElementById("retakeBtn");
+  const g2Stage = document.getElementById("stepSelfie");
   let currentFile = null;
+
+  // Visual upgrade Part 2.2: a circular "is this good?" confirmation before
+  // sending, for *both* the file-input fallback and the live camera -- the
+  // live camera used to submit immediately on capture with no review step.
+  // Submission itself is still only ever triggered by usePhotoBtn's existing
+  // click listener (bottom of this file) calling the unchanged submitSelfie().
+  function showConfirm(previewSrc) {
+    previewImg.src = previewSrc;
+    previewImg.hidden = false;
+    if (video) video.hidden = true;
+    if (ovalMask) ovalMask.hidden = true;
+    placeholder.hidden = true;
+    if (cameraActions) cameraActions.hidden = true;
+    selfieActions.hidden = false;
+    g2Stage?.classList.add("confirming");
+  }
+
+  function resetToCapture() {
+    previewImg.hidden = true;
+    selfieActions.hidden = true;
+    g2Stage?.classList.remove("confirming");
+    hideError();
+  }
 
   function showError(message) {
     if (!errorBanner) return;
     errorBanner.hidden = false;
-    errorBanner.innerHTML = "";
-    errorBanner.className = "banner banner-danger";
-    errorBanner.textContent = message;
+    errorBanner.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#icon-alert-circle"></use></svg>' +
+      '<div class="g2-error-body"><div id="selfieErrorText"></div>' +
+      '<button type="button" id="selfieRetryBtn" data-i18n="g7_retry"></button></div>';
+    document.getElementById("selfieErrorText").textContent = message;
+    document.getElementById("selfieRetryBtn").textContent = t("g7_retry");
+    document.getElementById("selfieRetryBtn").addEventListener("click", () => {
+      hideError();
+      if (currentFile || capturedFrames) submitSelfie();
+    });
   }
   function hideError() {
     if (errorBanner) errorBanner.hidden = true;
@@ -128,20 +162,16 @@
     const file = selfieInput.files[0];
     if (!file) return;
     currentFile = file;
-    previewImg.src = URL.createObjectURL(file);
-    previewImg.hidden = false;
-    placeholder.hidden = true;
-    selfieActions.hidden = false;
-    hideError();
+    showConfirm(URL.createObjectURL(file));
   });
 
   retakeBtn?.addEventListener("click", () => {
     currentFile = null;
-    previewImg.hidden = true;
-    placeholder.hidden = false;
-    selfieActions.hidden = true;
+    capturedFrames = null;
+    resetToCapture();
+    placeholder.hidden = false; // shown again unless startCamera() below hides it
     selfieInput.value = "";
-    hideError();
+    startCamera(); // no-op (safe) if the live camera isn't available here
   });
 
   // ---------- G2: live camera, 3 frames (phase 1 part 2) ----------
@@ -156,8 +186,26 @@
   const cameraActions = document.getElementById("cameraActions");
   const captureBtn = document.getElementById("captureBtn");
   const selfiePick = document.getElementById("selfiePick");
+  const ovalMask = document.getElementById("selfieOvalMask");
+  const flashEl = document.getElementById("selfieFlash");
+  const shutterRing = document.querySelector(".g2-shutter-ring circle");
+  const RING_CIRCUMFERENCE = 226; // 2 * pi * r(36), matches the SVG in guest_form.html
   let stream = null;
   let capturedFrames = null;
+
+  function flash() {
+    if (!flashEl) return;
+    flashEl.hidden = false;
+    flashEl.classList.add("firing");
+    requestAnimationFrame(() => {
+      flashEl.classList.remove("firing");
+      setTimeout(() => { flashEl.hidden = true; }, 150);
+    });
+  }
+  function setRingProgress(fraction) {
+    if (!shutterRing) return;
+    shutterRing.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - fraction));
+  }
 
   function cameraAvailable() {
     return window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
@@ -180,6 +228,7 @@
       /* some browsers need the muted+playsinline attrs, which the markup sets */
     }
     video.hidden = false;
+    if (ovalMask) ovalMask.hidden = false;
     if (placeholder) placeholder.hidden = true;
     if (cameraActions) cameraActions.hidden = false;
     // With a live camera the frame is no longer a file picker; stop the label from
@@ -200,6 +249,7 @@
       video.srcObject = null;
       video.hidden = true;
     }
+    if (ovalMask) ovalMask.hidden = true;
   }
 
   function grabFrame(quality) {
@@ -225,17 +275,23 @@
     for (let i = 0; i < FRAME_COUNT; i++) {
       const blob = await grabFrame(0.85);
       if (blob) frames.push(blob);
+      flash();
+      setRingProgress((i + 1) / FRAME_COUNT);
       if (i < FRAME_COUNT - 1) await wait(FRAME_GAP_MS);
     }
     selfiePick?.classList.remove("capturing");
     captureBtn.disabled = false;
+    setRingProgress(0);
     if (!frames.length) {
       showError(t("g2_error_generic"));
       return;
     }
     capturedFrames = frames;
     stopCamera();
-    submitSelfie();
+    // Review before sending (Part 2.2) -- submission itself still only ever
+    // happens from usePhotoBtn's click listener, unchanged, at the bottom of
+    // this file.
+    showConfirm(URL.createObjectURL(frames[frames.length - 1]));
   });
 
   function resizeToJpeg(file, maxSide, quality) {
@@ -259,6 +315,14 @@
     hideError();
     stepSelfie.hidden = true;
     stepFinding.hidden = false;
+    // G3 (visual upgrade Part 2.3): show the guest's own just-taken selfie in the
+    // pulsing ring, not a generic spinner -- display only, never sent anywhere
+    // beyond the existing API call below (same frames, same request).
+    const findingSelfie = document.getElementById("findingSelfie");
+    if (findingSelfie) {
+      const preview = capturedFrames ? capturedFrames[0] : currentFile;
+      if (preview) findingSelfie.src = URL.createObjectURL(preview);
+    }
     const findingText = document.getElementById("findingText");
     findingText.textContent = EVENT.photoCount
       ? t("g3_finding_you", { count: EVENT.photoCount })
@@ -283,10 +347,13 @@
       clearTimeout(stillLookingTimer);
 
       if (!res.ok) {
-        capturedFrames = null;
+        // Part 2.2: "the preview stays" -- capturedFrames/currentFile and the
+        // circular confirm UI are left exactly as they were; the retry button
+        // in showError() resubmits the same photo rather than forcing a
+        // fresh capture. Only an explicit "Retake" tap (its own handler,
+        // above) discards it and restarts the camera.
         stepFinding.hidden = true;
         stepSelfie.hidden = false;
-        startCamera();  // the live preview was stopped to take the frames
         const key = {
           no_face: "g2_error_no_face",
           many_faces: "g2_error_many_faces",
@@ -308,10 +375,10 @@
       location.replace(body.next_url || body.gallery_url);
     } catch (e) {
       clearTimeout(stillLookingTimer);
-      capturedFrames = null;
+      // Same reasoning as the !res.ok branch above: a network failure isn't a
+      // bad photo, so keep it and let the retry button resend it.
       stepFinding.hidden = true;
       stepSelfie.hidden = false;
-      startCamera();
       showError(t("g2_error_network"));
     }
   }

@@ -328,15 +328,25 @@
   document.getElementById("viewerClose")?.addEventListener("click", () => { viewer.hidden = true; });
 
   let touchStartX = null;
+  let viewerJustSwiped = false;
   viewer.querySelector(".stage")?.addEventListener("touchstart", (e) => { touchStartX = e.touches[0].clientX; });
   viewer.querySelector(".stage")?.addEventListener("touchend", (e) => {
     if (touchStartX === null) return;
     const dx = e.changedTouches[0].clientX - touchStartX;
     if (Math.abs(dx) > 50) {
+      viewerJustSwiped = true;
       viewerIndex = Math.min(shown.length - 1, Math.max(0, viewerIndex + (dx < 0 ? 1 : -1)));
       renderViewer();
     }
     touchStartX = null;
+  });
+  // G6 (visual upgrade Part 2.6, styling-only): counter/close/actions fade out
+  // on tap so the photo itself fills the screen -- a sibling of the existing
+  // swipe handling above, not a change to it (viewerJustSwiped just stops a
+  // swipe's trailing click from also toggling the chrome).
+  viewer.querySelector(".stage")?.addEventListener("click", () => {
+    if (viewerJustSwiped) { viewerJustSwiped = false; return; }
+    viewer.classList.toggle("chrome-hidden");
   });
 
   async function downloadBlob(url, filename) {
@@ -352,7 +362,7 @@
     URL.revokeObjectURL(href);
   }
 
-  const viewerActions = viewer.querySelectorAll(".actions .btn");
+  const viewerActions = viewer.querySelectorAll(".actions .viewer-action");
   // Order matches app/templates/components/ui.html's photo_viewer macro: Download, Share, Not me.
   viewerActions[0]?.addEventListener("click", () => {
     const item = shown[viewerIndex];
@@ -585,17 +595,32 @@
 
   function cardHtml(item) {
     return `
-      <div class="card" data-face="${item.face_id}" style="display:flex;align-items:center;gap:var(--s3)">
-        <img src="${item.crop}" alt="" width="80" height="80"
-             style="width:80px;height:80px;object-fit:cover;border-radius:var(--r-sm);flex:none">
-        <div style="display:flex;gap:var(--s2);flex:1">
+      <div class="candidate-card" data-face="${item.face_id}">
+        <div style="position:relative">
+          <img src="${item.crop}" alt="" width="112" height="112">
+          <span class="candidate-badge">${icon("check")}</span>
+        </div>
+        <div class="candidate-actions">
           <button type="button" class="btn" style="flex:1" data-answer="me">${t("g9_me")}</button>
           <button type="button" class="btn btn-secondary" style="flex:1" data-answer="not_me">${t("g9_not_me")}</button>
         </div>
       </div>`;
   }
 
+  function icon(name) {
+    return `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+  }
+
   async function answerCandidate(faceId, answer, wasNearestStrong) {
+    // Visual upgrade Part 2.4: show the selected state (check badge, the other
+    // button fading) for a beat before the card leaves, instead of removing it
+    // the instant the request resolves -- the API call and its result are
+    // otherwise unchanged.
+    const card = candidatesList.querySelector(`[data-face="${faceId}"]`);
+    if (card) {
+      card.classList.add("answered");
+      card.querySelector(`[data-answer="${answer}"]`)?.classList.add("chosen");
+    }
     try {
       await api(`/api/me/candidates/${faceId}`, {
         method: "POST",
@@ -605,6 +630,7 @@
       window.showToast && window.showToast(t("g2_error_network"), "error");
       return;
     }
+    await new Promise((r) => setTimeout(r, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 450));
     candidatesList.querySelector(`[data-face="${faceId}"]`)?.remove();
     // Saying "Not me" to the match we were *most* confident about is the clearest
     // signal that the selfie itself did not work -- offer a retake rather than

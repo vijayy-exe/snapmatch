@@ -6,16 +6,19 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <style>
   * { box-sizing: border-box; }
-  body { font-family: var(--font-body, system-ui, sans-serif); margin: 0; padding: 0; color: #111; background: #fff; }
+  body { font-family: var(--font-ui, system-ui, sans-serif); margin: 0; padding: 0; color: #111; background: #fff; }
   .sheet { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 20mm; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .cover { width: 100%; max-width: 140mm; height: 60mm; border-radius: 12px; background: {{ event.accent_color }}; margin-bottom: 10mm; background-size: cover; background-position: center;
           {% if event.cover_photo %}background-image: url('/dashboard/events/{{ event.id }}/branding/cover');{% endif %} }
   .logo { height: 16mm; margin-bottom: 6mm; }
-  h1 { font-size: 36pt; margin: 0 0 4mm; font-family: var(--font-display, serif); }
-  .sub { font-size: 16pt; color: #555; margin-bottom: 12mm; }
-  img.qr { width: 90mm; height: 90mm; }
-  ol { display: inline-block; text-align: left; font-size: 15pt; line-height: 1.8; margin-top: 10mm; }
+  .eyebrow { font-size: 12pt; letter-spacing: 0.1em; text-transform: uppercase; color: {{ event.accent_color }}; margin: 0 0 3mm; }
+  h1 { font-size: 38pt; font-style: italic; font-weight: 500; margin: 0 0 4mm; font-family: var(--font-display, serif); }
+  .sub { font-size: 14pt; letter-spacing: 0.04em; color: #666; margin-bottom: 12mm; }
+  .qr-frame { display: inline-block; padding: 6mm; border: 1pt solid {{ event.accent_color }}; border-radius: 4mm; margin-bottom: 10mm; }
+  img.qr { width: 80mm; height: 80mm; display: block; }
+  ol { display: inline-block; text-align: left; font-size: 15pt; line-height: 1.8; margin: 0; }
   .url { color: #777; font-size: 10pt; margin-top: 8mm; word-break: break-all; }
+  .made-with { color: #999; font-size: 9pt; margin-top: 10mm; }
   .noprint { margin-top: 10mm; }
   @media print { .noprint { display: none; } .sheet { width: auto; min-height: auto; } }
 </style>
@@ -24,18 +27,20 @@
 <div class="sheet">
   {% if event.logo %}<img class="logo" src="/dashboard/events/{{ event.id }}/branding/logo" alt="">{% endif %}
   <div class="cover"></div>
-  <h1>Get your photos</h1>
-  <div class="sub">{{ event.name }}{% if event.subtitle %} &middot; {{ event.subtitle }}{% endif %}</div>
-  <img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code">
+  <p class="eyebrow">Get your photos</p>
+  <h1>{{ event.name }}</h1>
+  {% if event.subtitle %}<div class="sub">{{ event.subtitle }}</div>{% endif %}
+  <div class="qr-frame"><img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code"></div>
   <ol>
     <li>Scan this code with your phone camera</li>
     <li>Take a selfie -- we find every photo you're in</li>
     <li>Your gallery updates itself as more photos arrive</li>
   </ol>
   {% if event.tamil_enabled %}
-  <div class="sub" style="margin-top:4mm;margin-bottom:0">QR-ஐ ஸ்கேன் செய்து, செல்ஃபி எடுத்து உங்கள் படங்களைப் பெறுங்கள்</div>
+  <div class="sub" style="margin-top:4mm;margin-bottom:0;text-transform:none;letter-spacing:normal">QR-ஐ ஸ்கேன் செய்து, செல்ஃபி எடுத்து உங்கள் படங்களைப் பெறுங்கள்</div>
   {% endif %}
   <div class="url">{{ guest_url }}</div>
+  {% if event.show_branding_footer %}<p class="made-with">Made with SnapMatch</p>{% endif %}
   <p class="noprint"><button onclick="window.print()">Print</button></p>
 </div>
 </body>

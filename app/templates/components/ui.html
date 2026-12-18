@@ -151,17 +151,23 @@
 </div>
 {%- endmacro %}
 
+{% macro viewer_action(label, icon_name) %}
+<button type="button" class="viewer-action">{{ icon(icon_name, "icon-lg") }}<span>{{ label }}</span></button>
+{%- endmacro %}
+
 {% macro photo_viewer(id="viewer") %}
 <div class="photo-viewer" id="{{ id }}" hidden>
-  <span class="counter" id="{{ id }}Counter">1 / 1</span>
-  <button type="button" class="close" id="{{ id }}Close" aria-label="Close">{{ icon("x") }}</button>
+  <div class="chrome-top">
+    <span class="counter" id="{{ id }}Counter">1 / 1</span>
+    <button type="button" class="close" id="{{ id }}Close" aria-label="Close">{{ icon("x") }}</button>
+  </div>
   <div class="stage" id="{{ id }}Stage">
     <img id="{{ id }}Img" alt="">
   </div>
-  <div class="actions">
-    {{ button("Download", variant="secondary", icon_name="download") }}
-    {{ button("Share", variant="ghost", icon_name="share-2") }}
-    {{ button("Not me", variant="ghost", icon_name="circle-x") }}
+  <div class="actions chrome-bottom">
+    {{ viewer_action("Download", "download") }}
+    {{ viewer_action("Share", "share-2") }}
+    {{ viewer_action("Not me", "circle-x") }}
   </div>
 </div>
 {%- endmacro %}

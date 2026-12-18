@@ -57,6 +57,21 @@ def test_eight_preset_accents_all_resolve_above_minimum_contrast():
         assert contrast_ratio(rgb, on_rgb) >= MIN_CONTRAST, f"{hex_color} -> {result}"
 
 
+def test_eight_preset_accents_all_resolve_above_minimum_contrast_in_dark_mode_too():
+    # Visual upgrade Part 1.6: "add a test that every preset accent passes
+    # 4.5:1 on its button in both themes." Button text is always white or a
+    # fixed dark ink (theme_text_hex's sane default) -- never the *page's*
+    # own --text token, which flips to near-white in dark mode and would
+    # make this comparison meaningless (two near-white candidates can never
+    # separate from each other no matter how far the search pushes).
+    presets = ["#7A1F2B", "#B5485D", "#B8860B", "#1F6F6B", "#1B2A4A", "#1E6B4F", "#5B2A6B", "#2E2A26"]
+    for hex_color in presets:
+        result = accent_tokens(hex_color, dark_mode=True)
+        rgb = parse_hex(result.accent)
+        on_rgb = (255, 255, 255) if result.on_accent == "#FFFFFF" else parse_hex(result.on_accent)
+        assert contrast_ratio(rgb, on_rgb) >= MIN_CONTRAST, f"{hex_color} -> {result}"
+
+
 def test_dark_mode_lightens_instead_of_darkens():
     light_result = accent_tokens("#808080", dark_mode=False)
     dark_result = accent_tokens("#808080", dark_mode=True)

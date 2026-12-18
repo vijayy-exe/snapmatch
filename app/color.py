@@ -67,7 +67,16 @@ def accent_tokens(accent_hex: str, theme_text_hex: str = "#1E1B18", dark_mode: b
     lightness (darker in light mode, lighter in dark mode) in small steps until one does,
     giving up after a generous number of steps (an extreme accent, e.g. mid-grey, may
     never cleanly clear 4.5:1 against both candidates -- we still return the best
-    candidate found rather than loop forever)."""
+    candidate found rather than loop forever).
+
+    `theme_text_hex` must stay a fixed, near-black ink -- never swap in a *dark*
+    theme's own --text token (near-white) here. Button text only ever needs to
+    choose between white and a dark ink regardless of page theme; feeding it a
+    near-white candidate alongside `dark_mode=True` (which searches by
+    *lightening*) makes both candidates converge toward white with nothing to
+    separate them, and the search silently returns a near-1:1 result instead of
+    raising -- caught in tests/test_color.py's dark-mode preset test, which is
+    exactly why this default must never vary by theme."""
     white = (255, 255, 255)
     text = parse_hex(theme_text_hex)
     accent = parse_hex(accent_hex)

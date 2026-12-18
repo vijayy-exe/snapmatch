@@ -12,11 +12,11 @@
 {% if guests %}
 <div class="table-wrap">
 <table class="data-table">
-  <tr><th>Joined</th><th>Photos matched</th><th>Last seen</th><th>Email given</th><th></th></tr>
+  <tr><th>Joined</th><th class="num">Photos matched</th><th>Last seen</th><th>Email given</th><th></th></tr>
   {% for g in guests %}
   <tr>
     <td>{{ g.created_at.strftime("%d %b %H:%M") }}</td>
-    <td>{{ match_counts.get(g.id, 0) }}</td>
+    <td class="num">{{ match_counts.get(g.id, 0) }}</td>
     <td>{{ g.last_seen_at.strftime("%d %b %H:%M") if g.last_seen_at else "Not yet" }}</td>
     <td>{{ "Yes" if g.email else "No" }}</td>
     <td>

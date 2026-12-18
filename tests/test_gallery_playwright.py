@@ -109,7 +109,7 @@ def test_not_me_hides_photo_with_undo_toast(db, live_guest_server, page):
     page.wait_for_selector("#galleryRoot:not([hidden])", timeout=10000)
     page.locator("#photoGrid .tile").first.click()
     page.wait_for_selector("#viewer:not([hidden])")
-    page.locator(".photo-viewer .actions .btn").nth(2).click()  # "Not me"
+    page.locator(".photo-viewer .actions .viewer-action").nth(2).click()  # "Not me"
     page.wait_for_selector(".toast", timeout=5000)
     page.wait_for_function("document.querySelectorAll('#photoGrid .tile').length === 1")
 

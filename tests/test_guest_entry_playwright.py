@@ -51,19 +51,46 @@ def live_guest_server():
 
 
 @pytest.fixture(scope="module")
-def browser():
+def playwright_instance():
+    # One sync_playwright() context shared by every browser fixture below --
+    # Playwright's sync API cannot have two of these open at once in the same
+    # thread/process, which nesting a second `with sync_playwright()` (one per
+    # browser fixture) ran straight into.
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch()
-            yield b
-            b.close()
+            yield p
     except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"chromium not available: {exc}")
+        pytest.skip(f"playwright not available: {exc}")
+
+
+@pytest.fixture(scope="module")
+def browser(playwright_instance):
+    b = playwright_instance.chromium.launch()
+    yield b
+    b.close()
 
 
 @pytest.fixture()
 def page(browser):
     pg = browser.new_page(viewport={"width": 360, "height": 800})
+    yield pg
+    pg.close()
+
+
+@pytest.fixture(scope="module")
+def camera_browser(playwright_instance):
+    # Separate from `browser`: Chromium's fake video/UI flags are the only way
+    # to exercise the live-camera path (visual upgrade Part 2.2) without a real
+    # webcam -- `getUserMedia` resolves against a synthetic test-pattern feed
+    # instead of rejecting/hanging, same technique Chromium's own test suite uses.
+    b = playwright_instance.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+    yield b
+    b.close()
+
+
+@pytest.fixture()
+def camera_page(camera_browser):
+    pg = camera_browser.new_page(viewport={"width": 360, "height": 800})
     yield pg
     pg.close()
 
@@ -171,6 +198,43 @@ def test_g1_pin_gates_the_start_button_and_wrong_pin_shows_right_copy(db, live_g
     _submit_image_bytes(page, (FIXTURES / "obama2.jpg").read_bytes())
     page.wait_for_selector("#selfieErrorBanner:not([hidden])", timeout=15000)
     assert "PIN is not right" in page.inner_text("#selfieErrorBanner")
+
+
+def test_g2_live_camera_shows_oval_guide_and_circular_confirm(db, live_guest_server, camera_page):
+    # Part 2.2 ([NOW, careful]): the live camera path used to submit immediately
+    # on capture with no review step -- it now shows the same circular confirm
+    # UI as the file-input fallback. Frame count/averaging/the API call itself
+    # are untouched (asserted by the existing happy-path test still passing).
+    url = _event_url(db, live_guest_server)
+    camera_page.goto(url, wait_until="networkidle")
+    camera_page.check("#consentBox")
+    camera_page.check("#adultBox")
+    camera_page.click("#startSelfieBtn")
+    camera_page.wait_for_selector("#cameraActions:not([hidden])", timeout=5000)
+    assert camera_page.is_visible("#selfieOvalMask")  # oval guide shown over the live feed
+
+    camera_page.click("#captureBtn")
+    camera_page.wait_for_selector("#selfieActions:not([hidden])", timeout=8000)
+    # Confirm step: a circular preview with Retake/Use, camera UI gone.
+    assert camera_page.is_hidden("#cameraActions")
+    assert "confirming" in (camera_page.get_attribute("#stepSelfie", "class") or "")
+    assert camera_page.is_visible("#retakeBtn")
+    assert camera_page.is_visible("#usePhotoBtn")
+
+
+def test_g2_retake_discards_the_capture_and_restarts_the_camera(db, live_guest_server, camera_page):
+    url = _event_url(db, live_guest_server)
+    camera_page.goto(url, wait_until="networkidle")
+    camera_page.check("#consentBox")
+    camera_page.check("#adultBox")
+    camera_page.click("#startSelfieBtn")
+    camera_page.wait_for_selector("#cameraActions:not([hidden])", timeout=5000)
+    camera_page.click("#captureBtn")
+    camera_page.wait_for_selector("#selfieActions:not([hidden])", timeout=8000)
+
+    camera_page.click("#retakeBtn")
+    camera_page.wait_for_selector("#cameraActions:not([hidden])", timeout=5000)
+    assert "confirming" not in (camera_page.get_attribute("#stepSelfie", "class") or "")
 
 
 def test_g1_tamil_toggle_renders_real_tamil_text(db, live_guest_server, page):

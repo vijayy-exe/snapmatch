@@ -5,26 +5,86 @@
 
 {% block head %}
 <style>
-  .gallery-header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
-  .gallery-header h1 { font-size: var(--fs-h2); margin: 0; }
-  .gallery-count { color: var(--text-muted); font-size: var(--fs-small); margin: 0 0 var(--s4); }
-  .new-pill {
-    position: sticky; top: var(--s3); z-index: 5; display: flex; justify-content: center; margin-bottom: var(--s3);
+  /* G5 Gallery (visual upgrade Part 2.5): near-black in both themes, same
+     fixed ink as the viewer, so photos lead and the chrome around them
+     recedes -- the one screen in this app that deliberately ignores
+     light/dark. Scoped to these four containers (redefining the shared
+     tokens, not the document root) so the site's own top header bar --
+     a sibling, not a descendant -- stays on the normal theme and keeps
+     its own contrast correct in both modes. */
+  #galleryRoot, #gallerySkeleton, #candidatesStep, #galleryGone {
+    --bg: var(--ink-photo);
+    --text: #fff;
+    --text-muted: rgb(255 255 255 / 0.62);
+    --surface: #1c1b19;
+    --surface-2: rgb(255 255 255 / 0.08);
+    --border: rgb(255 255 255 / 0.15);
+    background: var(--bg);
+    color: var(--text);
+    min-height: calc(100vh - 57px);
+    margin: calc(-1 * var(--s4));
+    padding: var(--s4);
   }
+  .gallery-header { position: sticky; top: 0; z-index: 6; background: color-mix(in srgb, var(--ink-photo) 92%, transparent); backdrop-filter: blur(10px); margin: calc(-1 * var(--s4)) calc(-1 * var(--s4)) var(--s3); padding: var(--s3) var(--s4); display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+  .gallery-header .event-name { font-size: var(--fs-small); color: rgb(255 255 255 / 0.6); margin: 0; }
+  .gallery-header h1 { font-family: var(--font-display); font-size: 1.4rem; font-weight: 500; margin: 2px 0 0; }
+  .gallery-header .btn-ghost { color: #fff; }
+  .gallery-count { display: none; } /* folded into the Fraunces line above (galleryTitle) */
+  @media (min-width: 600px) { .gallery-header { margin-left: calc(-1 * var(--s5)); margin-right: calc(-1 * var(--s5)); padding-left: var(--s5); padding-right: var(--s5); } }
+
+  .tabs.segmented { display: inline-flex; gap: 2px; border-bottom: none; background: rgb(255 255 255 / 0.08); border-radius: var(--r-full); padding: 3px; margin-bottom: var(--s4); }
+  .tabs.segmented button { color: rgb(255 255 255 / 0.65); border-bottom: none; margin-bottom: 0; border-radius: var(--r-full); padding: 6px 16px; }
+  .tabs.segmented button.active { color: var(--text); background: #fff; }
+
+  .new-pill { position: sticky; top: 64px; z-index: 5; display: flex; justify-content: center; margin-bottom: var(--s3); }
   .new-pill[hidden] { display: none; }
   .new-pill button {
-    background: var(--accent); color: var(--on-accent); border: none; border-radius: var(--r-full);
-    padding: var(--s2) var(--s4); font: inherit; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-md);
+    background: color-mix(in srgb, var(--ink-photo) 55%, transparent);
+    backdrop-filter: blur(12px);
+    color: #fff; border: 1px solid rgb(255 255 255 / 0.2); border-radius: var(--r-full);
+    padding: var(--s2) var(--s4); font: inherit; font-weight: 600; cursor: pointer; box-shadow: var(--sh-2);
   }
-  .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
-  .photo-grid .tile { position: relative; aspect-ratio: 1; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-muted); cursor: pointer; border: none; padding: 0; }
-  .photo-grid .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .photo-grid .tile .new-badge { position: absolute; top: 4px; right: 4px; }
-  .photo-viewer .stage img { touch-action: pan-y; }
-  .bottom-bar { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--border); padding: var(--s3) var(--s4); display: flex; gap: var(--s3); margin: var(--s5) calc(-1 * var(--s4)) 0; }
+  @supports not (backdrop-filter: blur(1px)) { .new-pill button { background: var(--ink-photo); } }
+
+  .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+  .photo-grid .tile { position: relative; aspect-ratio: 1; border: none; padding: 0; cursor: pointer; background: rgb(255 255 255 / 0.06); overflow: hidden; }
+  .photo-grid .tile img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; animation: tile-in var(--dur-2) var(--ease-out) forwards; }
+  @keyframes tile-in { to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .photo-grid .tile img { animation: none; opacity: 1; } }
+  .photo-grid .tile .new-badge { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+  .bottom-bar {
+    position: sticky; bottom: 0;
+    background: color-mix(in srgb, var(--ink-photo) 80%, transparent);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid rgb(255 255 255 / 0.1);
+    padding: var(--s3) var(--s4) calc(var(--s3) + var(--safe-b));
+    display: flex; gap: var(--s3);
+    margin: var(--s5) calc(-1 * var(--s4)) calc(-1 * var(--s4));
+  }
+  @supports not (backdrop-filter: blur(1px)) { .bottom-bar { background: var(--ink-photo); } }
   .bottom-bar > * { flex: 1; }
+
+  /* "Is this you?" (G9/phase 1 part 4): circular crops, not square tiles --
+     this is a face confirmation, not a photo grid. */
+  .candidate-card { display: flex; flex-direction: column; align-items: center; gap: var(--s3); text-align: center; }
+  .candidate-card img { width: 112px; height: 112px; object-fit: cover; border-radius: 50%; }
+  .candidate-card .candidate-actions { display: flex; gap: var(--s3); width: 100%; max-width: 280px; }
+  .candidate-card.answered img { opacity: 0.4; }
+  .candidate-card .candidate-badge { display: none; width: 32px; height: 32px; border-radius: 50%; background: var(--success); color: #fff; align-items: center; justify-content: center; margin-top: calc(-1 * var(--s6)); margin-left: 80px; border: 2px solid var(--bg); }
+  .candidate-card.answered .candidate-badge { display: flex; }
+  .candidate-card.answered .candidate-actions button:not(.chosen) { opacity: 0.35; }
+  @media (min-width: 480px) {
+    #candidatesList { flex-direction: row !important; flex-wrap: wrap; justify-content: center; }
+    .candidate-card { flex: 1; min-width: 140px; }
+  }
+
   .not-me-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; }
   .menu-sheet-list button { display: flex; align-items: center; gap: var(--s3); width: 100%; text-align: left; background: none; border: none; font: inherit; padding: var(--s3) 0; cursor: pointer; color: var(--text); }
+
+  /* Skeleton: shimmers once while the very first feed fetch is in flight, then
+     holds still rather than looping forever (visual upgrade "Direction: quiet"). */
+  #gallerySkeleton .skeleton { animation-iteration-count: 3; }
 </style>
 {% endblock %}
 
@@ -33,11 +93,13 @@
      there is something genuinely uncertain to ask about, then never again until
      new uncertain faces turn up. -->
 <div id="candidatesStep" hidden>
-  <h1 class="h2" data-i18n="g9_title"></h1>
+  <h1 class="display" style="font-size:1.6rem" data-i18n="g9_title"></h1>
   <p class="text-small text-muted" data-i18n="g9_body"></p>
-  <div id="candidatesList" style="display:flex;flex-direction:column;gap:var(--s3);margin:var(--s4) 0"></div>
+  <div id="candidatesList" style="display:flex;flex-direction:column;gap:var(--s5);margin:var(--s5) 0"></div>
   <div id="candidatesRetake" hidden style="margin-bottom:var(--s3)"></div>
-  <button type="button" class="btn btn-ghost btn-full" id="candidatesSkipBtn" data-i18n="g9_skip"></button>
+  <p style="text-align:center">
+    <button type="button" style="background:none;border:none;color:inherit;text-decoration:underline;font:inherit;cursor:pointer" id="candidatesSkipBtn" data-i18n="g9_skip"></button>
+  </p>
 </div>
 
 <div id="galleryRoot" hidden>
@@ -65,7 +127,7 @@
     <button type="button" id="newPillBtn"></button>
   </div>
 
-  <div class="tabs" role="tablist" id="sourceTabs">
+  <div class="tabs segmented" role="tablist" id="sourceTabs">
     <button type="button" role="tab" aria-selected="true" class="active" data-tab="all" data-i18n="g5_tab_all"></button>
     <button type="button" role="tab" aria-selected="false" data-tab="photographer" data-i18n="g5_tab_photographer" hidden></button>
     <button type="button" role="tab" aria-selected="false" data-tab="guests" data-i18n="g5_tab_guests" hidden></button>

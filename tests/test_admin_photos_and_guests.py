@@ -149,7 +149,7 @@ def test_guests_page_counts_and_zero_match_line(db, admin_client):
     html = admin_client.get(f"/dashboard/events/{event.id}/guests").text
     assert "2 guests with zero matches" in html, "a hidden-only guest counts as zero"
     import re
-    assert sorted(int(x) for x in re.findall(r"<td>(\d+)</td>", html)) == [0, 0, 1]
+    assert sorted(int(x) for x in re.findall(r'<td class="num">(\d+)</td>', html)) == [0, 0, 1]
 
 
 def test_changing_strictness_moves_the_maybe_band_with_it(db, admin_client):

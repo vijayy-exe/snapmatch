@@ -1,10 +1,14 @@
 {% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Log in{% endblock %}
+
 {% block content %}
-<div class="card narrow">
-  <h1>Log in</h1>
+<div class="card" style="max-width:400px;margin:var(--s7) auto 0">
+  <h1 class="display" style="font-size:1.6rem;text-align:center">{{ studio_name or "SnapMatch" }}</h1>
+  <p class="text-small text-muted" style="text-align:center;margin-bottom:var(--s5)">Dashboard password</p>
   <form method="post" action="/login">
-    <label>Dashboard password<input name="password" type="password" required></label>
-    <button class="btn">Log in</button>
+    {{ ui.text_field("password", "Password", type="password", required=true, autocomplete="current-password") }}
+    {{ ui.button("Log in", type="submit", full=true, size="lg") }}
   </form>
 </div>
 {% endblock %}

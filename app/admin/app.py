@@ -156,7 +156,10 @@ def login_form(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse("/setup", 303)
     if not organiser.password_hash:
         return RedirectResponse("/dashboard", 303)
-    return render(request, "login.html")
+    # Not passed as `organiser` -- base.html's nav block shows the full
+    # authenticated dashboard nav (Events/Settings/Health/Log out) whenever
+    # that variable is truthy, which must never happen before login succeeds.
+    return render(request, "login.html", studio_name=organiser.name)
 
 
 @app.post("/login")
@@ -164,7 +167,8 @@ def login(request: Request, password: str = Form(...), db: Session = Depends(get
     rate_limit(request, "admin-login", 20, 600)
     organiser = get_organiser(db)
     if not organiser or not organiser.password_hash or not check_password(password, organiser.password_hash):
-        return render(request, "login.html", 400, error="Wrong password.")
+        return render(request, "login.html", 400, studio_name=organiser.name if organiser else "",
+                     error="Wrong password.")
     request.session["authenticated"] = True
     return RedirectResponse("/dashboard", 303)
 

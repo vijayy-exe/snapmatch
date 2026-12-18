@@ -8,6 +8,7 @@ bin/
 bench/data/
 bench/results/
 screenshots/
+tests/visual/out/
 tests/fixtures/
 .env
 .DS_Store
