@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import re
 import threading
 import zipfile
@@ -109,6 +110,55 @@ _FAIL_MESSAGES = {
 }
 
 
+#: Two selfies closer than this are the same person signing up again, not two people.
+#: The project's own measurement (CLAUDE.md): same person 0.06-0.38, different people
+#: 0.71-1.01. Anything in that gap separates the two cases cleanly; 0.45 sits inside it
+#: with room on both sides, and is deliberately *tighter* than any event match threshold
+#: so merging is always a more confident claim than matching a photo.
+SAME_PERSON_DISTANCE = float(os.environ.get("SNAP_SAME_PERSON_DISTANCE", "0.45"))
+
+
+def _existing_guest(db: Session, event_id: int, embedding: bytes) -> Guest | None:
+    """The guest in this event who already *is* this person, if any.
+
+    Why this exists: matching awards each face to its single nearest guest, and only
+    when that guest beats the runner-up by ``settings.match_margin``. Two rows for the
+    same face are therefore each other's runner-up at a distance of nearly zero, so
+    **neither** clears the margin and **both** galleries come back empty. Signing up a
+    second time did not just fail to help, it silently emptied the first gallery too.
+
+    v1 had a guard like this one (its own CLAUDE.md: "a same-event guest-signup guard so
+    one face cannot register under two different emails"). v2 dropped email identity and
+    the guard went with it, leaving only the client-side localStorage shortcut -- which
+    cannot help a guest on a second device, in a private window, or after clearing data.
+
+    Returns the nearest guest within :data:`SAME_PERSON_DISTANCE`, or None.
+    """
+    vec = from_bytes(embedding)
+    rows = db.execute(
+        select(GuestVector.guest_id, GuestVector.vector)
+        .join(Guest, Guest.id == GuestVector.guest_id)
+        .where(Guest.event_id == event_id, GuestVector.kind.in_(("selfie", "confirmed")))
+    ).all()
+    best: tuple[float, int] | None = None
+    for guest_id, stored in rows:
+        distance = float(np.linalg.norm(vec - from_bytes(stored)))
+        if distance <= SAME_PERSON_DISTANCE and (best is None or distance < best[0]):
+            best = (distance, guest_id)
+    if best is None:
+        return None
+    return db.get(Guest, best[1])
+
+
+def visible_match_count(db: Session, guest: Guest) -> int:
+    """Photos this guest can actually see -- the same rule ``match_guest`` returns."""
+    return db.scalar(
+        select(func.count()).select_from(Match)
+        .where(Match.guest_id == guest.id, Match.hidden.is_(False),
+               (Match.band == "strong") | (Match.confirmed.is_(True)))
+    ) or 0
+
+
 def _check_frame(result) -> str | None:
     """The reason this frame is unusable, or None if it is fine.
 
@@ -200,6 +250,20 @@ async def api_selfie(public_id: str, request: Request, selfie: list[UploadFile] 
     # The mean of the usable frames. Same idea as dlib's own num_jitters averaging,
     # one level up: several real looks at the face beat one lucky or unlucky shot.
     embedding = to_bytes(np.mean(np.stack(good), axis=0))
+
+    # A guest who signs up twice must not create a second identity (part 5 below).
+    returning = _existing_guest(db, event.id, embedding)
+    if returning is not None:
+        log.info("selfie matched existing guest %s in event %s; reusing it",
+                 returning.id, event.id)
+        returning.last_seen_at = utcnow()
+        db.commit()
+        return JSONResponse({"token": returning.token,
+                             "matches_count": visible_match_count(db, returning),
+                             "candidates_count": candidate_count(db, returning),
+                             "returning": True,
+                             "next_url": links.gallery_redirect(returning.token, event.public_id, db),
+                             "gallery_url": links.gallery_link(returning.token, event.public_id, db)})
 
     guest = Guest(event_id=event.id, embedding=embedding, consent_text_version=CONSENT_VERSION)
     db.add(guest)
