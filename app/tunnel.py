@@ -145,6 +145,25 @@ class TunnelManager:
         self._thread = threading.Thread(target=self._run, name="snapmatch-tunnel", daemon=True)
         self._thread.start()
 
+    def register_events(self) -> bool:
+        """Re-register this install's live events with the relay, now.
+
+        Until 2026-12-18 ``_register_with_relay`` ran exactly once, immediately after
+        cloudflared printed its URL, and registered only events that were **already**
+        ``live`` at that instant. New events are created as ``draft``
+        (``db.Event.status``), so an event created or switched to live after start-up was
+        never announced to the relay at all: its QR rendered perfectly and pointed at
+        ``<relay>/e/<public_id>``, which the relay had never heard of. The only way to fix
+        it was to restart the whole app -- and nothing on screen said so.
+
+        Safe to call whenever an event's status changes; it is a no-op without a relay or
+        a tunnel URL, and the relay itself only writes when the target actually changed.
+        """
+        if not settings.relay_url or not self.current_url:
+            return False
+        self._register_with_relay()
+        return self.relay_registered
+
     def stop(self) -> None:
         self._stop_event.set()
         if self._proc:
