@@ -1,0 +1,26 @@
+{# Phones older than iOS 15.4 / Chrome 111 cannot run the guest page (optional chaining,
+   dvh, color-mix). Plain ES5 on purpose so it runs on them, and says so instead of a blank
+   page. Text comes from app/i18n via window.SNAPMATCH_I18N, set just before this. #}
+<script>
+(function () {
+  var ok = true;
+  try { new Function("var a = {}; return a?.b ?? 1;"); } catch (e) { ok = false; }
+  try { if (!(window.CSS && CSS.supports && CSS.supports("height", "1dvh") && window.fetch && window.Promise)) ok = false; } catch (e) { ok = false; }
+  if (ok) return;
+  var all = window.SNAPMATCH_I18N || {}, lang = "en";
+  try { lang = localStorage.getItem("snapmatch-lang") || "en"; } catch (e) {}
+  function t(k) { return (all[lang] && all[lang][k]) || (all.en && all.en[k]) || ""; }
+  function show() {
+    var box = document.createElement("div");
+    box.id = "oldBrowser";
+    box.setAttribute("role", "alert");
+    box.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:9999;padding:20px;background:#FFF8EC;color:#1A1714;font:16px/1.45 -apple-system,Roboto,Arial,sans-serif;border-bottom:2px solid #B4532A";
+    var h = document.createElement("strong"); h.style.display = "block"; h.style.marginBottom = "6px";
+    h.appendChild(document.createTextNode(t("old_browser_title")));
+    box.appendChild(h);
+    box.appendChild(document.createTextNode(t("old_browser_body")));
+    document.body.appendChild(box);
+  }
+  if (document.body) show(); else document.addEventListener("DOMContentLoaded", show);
+})();
+</script>

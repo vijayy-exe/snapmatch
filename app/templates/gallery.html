@@ -113,6 +113,7 @@
 
 {% block scripts %}
 <script>window.SNAPMATCH_I18N = {{ i18n | tojson }};</script>
+{% include "components/old_browser.html" %}
 <script src="/static/js/i18n.js"></script>
 <script src="/static/js/relocate.js"></script>
 <script src="/static/js/gallery.js"></script>

@@ -160,5 +160,8 @@
   "g10_approved": "Shared",
   "g10_delete_title": "Remove this photo?",
   "g10_delete_body": "It goes for everyone who can see it.",
-  "g10_delete_action": "Remove"
+  "g10_delete_action": "Remove",
+
+  "old_browser_title": "This browser is too old for the photo page",
+  "old_browser_body": "Please update your phone's browser, or open this link in Chrome or Safari. Phones from 2017 onwards work once updated."
 }

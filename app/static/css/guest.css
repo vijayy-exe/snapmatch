@@ -179,3 +179,9 @@
 .file-btn:focus-within { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
 .file-btn:has(input:disabled) { background: var(--surface-2) !important; color: var(--text-muted) !important; cursor: not-allowed; }
 .guest-footer { padding-bottom: calc(112px + var(--safe-b)); }
+
+/* color-mix() fallback for older phones (see the end of app.css). */
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  .g1-cta { background: var(--bg); }
+  .gal-bar { background: var(--ink-photo); }
+}

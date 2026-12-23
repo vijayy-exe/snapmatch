@@ -35,6 +35,12 @@
     opts.headers = Object.assign({ "X-Guest-Token": token || "" }, opts.headers || {});
     return fetch(path, opts);
   }
+  // An error reply we do not read must still be released: with Cache-Control: no-store
+  // the browser keeps it open otherwise (found 24 Dec 2026: the gallery's 404 never ended).
+  function drop(res) {
+    try { if (res && res.body && !res.bodyUsed) res.body.cancel(); } catch (e) { /* old browser */ }
+    return res;
+  }
   function post(path, fields) {
     return api(path, { method: "POST", body: new URLSearchParams(fields || {}) });
   }
@@ -97,10 +103,10 @@
       if (full) { cursor = 0; etag = null; }
       const asked = cursor;
       const res = await api(`/api/g/feed?since=${cursor}`, etag ? { headers: { "If-None-Match": etag } } : {});
-      if (res.status === 401 || res.status === 404) return finish("gone");
-      if (res.status === 410) return finish("closed");
+      if (res.status === 401 || res.status === 404) { drop(res); return finish("gone"); }
+      if (res.status === 410) { drop(res); return finish("closed"); }
       if (res.status !== 304) {
-        if (!res.ok) throw new Error("feed " + res.status);
+        if (!res.ok) { drop(res); throw new Error("feed " + res.status); }
         etag = res.headers.get("ETag");
         const body = await res.json();
         const missing = take(body, asked, full);
@@ -466,7 +472,7 @@
   }
   async function fetchPhoto(item, best) {
     const res = await fetch(best && item.original ? item.original : item.web);
-    if (!res.ok) throw new Error("photo " + res.status);
+    if (!res.ok) { drop(res); throw new Error("photo " + res.status); }
     return new File([await res.blob()], `photo-${item.id}.jpg`, { type: "image/jpeg" });
   }
   async function shareFile(file) { // true when the phone took it, or the guest changed their mind
@@ -575,7 +581,7 @@
         text.textContent = t("g7_preparing", { position: (await res.json()).position });
         await new Promise((r) => setTimeout(r, 2500));
       }
-      if (!res.ok) throw new Error("zip " + res.status);
+      if (!res.ok) { drop(res); throw new Error("zip " + res.status); }
       const reader = res.body.getReader();
       const parts = [];
       let got = 0;
@@ -861,7 +867,7 @@
     let body;
     try {
       const res = await api("/api/me/candidates");
-      if (!res.ok) return false;
+      if (!res.ok) { drop(res); return false; }
       body = await res.json();
     } catch (e) { return false; }
     if (!body.items.length) return false;

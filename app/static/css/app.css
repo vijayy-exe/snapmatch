@@ -452,3 +452,25 @@ details > summary:hover { color: var(--text); }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   .progress-bar.indeterminate .fill { margin-left: 30%; }
 }
+
+/* Phones without color-mix() (iOS before 16.2, Chrome before 111, Samsung Internet before 22)
+   drop every declaration that uses it, shorthands included: fields and checkboxes lost their
+   borders, banners and the sticky bars lost their backgrounds (found 24 Dec 2026). Same
+   selectors as tokens.css so these win by order; plain colours instead of mixes. */
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  :root, :root[data-theme="light"] { --accent-soft: var(--surface-2); --accent-ink: var(--accent); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --accent-soft: var(--surface-2); --accent-ink: #F0D2B0; }
+  }
+  :root[data-theme="dark"], .ink { --accent-soft: var(--surface-2); --accent-ink: #F0D2B0; }
+  .btn:hover { background: var(--accent); }
+  .btn-quiet-danger { border-color: var(--danger); }
+  .btn-quiet-danger:hover { background: var(--surface-2); }
+  .field input, .field select, .field textarea, .input { border: 1px solid var(--text-muted); }
+  .field input::placeholder, .field textarea::placeholder { color: var(--text-muted); }
+  .checkbox-row input { border: 1.5px solid var(--text-muted); }
+  .toggle .track { background: var(--text-muted); }
+  .banner-warning, .banner-danger, .banner-success { background: var(--surface-2); }
+  .badge-success, .badge-warning { background: var(--surface-2); color: var(--text); }
+  .dropzone { border: 1.5px dashed var(--text-muted); }
+}
