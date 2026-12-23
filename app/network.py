@@ -5,8 +5,10 @@ the Setting table so they persist without an env var and without a restart.
 """
 from __future__ import annotations
 
+import ipaddress
 import socket
 
+import psutil
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -45,16 +47,29 @@ def wifi_qr_payload(ssid: str, password: str) -> str:
 
 
 def lan_ip() -> str | None:
-    """The laptop's own LAN-facing IP address, for Mode B's direct link. Uses the
-    "connect a UDP socket, read back the local address" trick -- no packet is
-    actually sent (UDP connect just picks a route), so this works offline and
-    needs no DNS, unlike trying to resolve the hostname."""
+    """The laptop's own LAN-facing IP address, for Mode B's direct link.
+
+    First the "connect a UDP socket, read back the local address" trick: no packet is
+    sent, it only asks which route would be used. That needs a default route, which a
+    hall router with no internet may not hand out, and working without internet is the
+    whole point of Mode B. So then look through the network cards themselves.
+    """
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("8.8.8.8", 80))
-            return s.getsockname()[0]
+            ip = s.getsockname()[0]
+            if not ipaddress.ip_address(ip).is_loopback:
+                return ip
     except OSError:
-        return None
+        pass
+    up = {name for name, stat in psutil.net_if_stats().items() if stat.isup}
+    candidates = [addr.address for name, addrs in sorted(psutil.net_if_addrs().items()) if name in up
+                  for addr in addrs if addr.family == socket.AF_INET]
+    for ip in candidates:
+        parsed = ipaddress.ip_address(ip)
+        if parsed.is_private and not parsed.is_loopback and not parsed.is_link_local:
+            return ip
+    return None
 
 
 def lan_guest_url(public_id: str) -> str | None:

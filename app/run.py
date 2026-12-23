@@ -12,18 +12,20 @@ import logging
 
 import uvicorn
 
-from . import keepawake, pool, ports, tunnel, updates
+from . import keepawake, migrate, pool, ports, tunnel, updates
 from .admin.app import app as admin_app
 from .config import settings
-from .db import init_db
 from .guest.app import app as guest_app
+from .lanserver import LanListener
 from .matching import Worker
 
 log = logging.getLogger("snapmatch.run")
 
 
 async def _serve() -> None:
-    init_db()
+    backup = migrate.ensure_schema()
+    if backup:
+        log.info("database updated; the version from before is saved at %s", backup)
 
     # docs/15 step 2, "Pick two free ports" -- before anything (tunnel, QR,
     # relay registration) reads settings.guest_port/admin_port. See
@@ -57,9 +59,12 @@ async def _serve() -> None:
     if tunnel_manager:
         print("Tunnel:     starting... (watch the admin dashboard header for status)")
 
+    lan_task = asyncio.create_task(LanListener(guest_app).run())
     try:
         await asyncio.gather(guest_server.serve(), admin_server.serve())
     finally:
+        lan_task.cancel()
+        await asyncio.gather(lan_task, return_exceptions=True)
         if worker:
             worker.stop()
         if tunnel_manager:

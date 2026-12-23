@@ -1,5 +1,6 @@
 """Settings read from environment variables. See .env.example."""
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -71,12 +72,34 @@ def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
+def _persistent_secret(data_dir: Path) -> str:
+    """A random key made once per install, when SNAP_SECRET_KEY is not set.
+
+    This key signs image links and the organiser's session. The old fallback was a fixed
+    string in the source code, so anyone with the code could have signed links to an
+    install that skipped .env.
+    """
+    path = data_dir / "secret.key"
+    try:
+        value = path.read_text().strip()
+        if value:
+            return value
+    except OSError:
+        pass
+    value = secrets.token_hex(32)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(value)
+    return value
+
+
 class Settings:
     def __init__(self) -> None:
         self.data_dir = Path(_env("SNAP_DATA_DIR", str(_default_data_dir())))
         self.models_dir = Path(_env("SNAP_MODELS_DIR", str(BASE_DIR / "models")))
         self.database_url = _env("SNAP_DATABASE_URL", f"sqlite:///{self.data_dir / 'snapmatch.db'}")
-        self.secret_key = _env("SNAP_SECRET_KEY", "dev-only-change-me")
+        self.secret_key = _env("SNAP_SECRET_KEY", "") or _persistent_secret(self.data_dir)
         self.base_url = _env("SNAP_BASE_URL", "http://localhost:8000").rstrip("/")
         # Two listeners in one process (docs/11 architecture rule 1). Admin always binds to
         # 127.0.0.1 -- not configurable -- since it must never be reachable through a tunnel.
@@ -129,9 +152,16 @@ class Settings:
         # Selfie checks (docs/14 "Matching rules"); final values come from T10's family test.
         self.selfie_min_face_px = int(_env("SNAP_SELFIE_MIN_FACE", "120"))
         self.selfie_min_sharpness = float(_env("SNAP_SELFIE_MIN_SHARPNESS", "60"))
-        # docs/14 API table default (6 per 10 min); docs/15 notes shared venue Wi-Fi
-        # needs this much higher (60 per 10 min) since many guests share one IP there.
-        self.selfie_rate_limit = int(_env("SNAP_SELFIE_RATE_LIMIT", "6"))
+        # Per IP address, per 10 minutes. docs/14 said 6, but guests on the hall's Wi-Fi,
+        # or on one mobile carrier's shared address, all arrive from a single IP, so 6
+        # would have locked out most of a wedding. 120 still stops a script. Assumption
+        # until the venue rehearsal: raise it with SNAP_SELFIE_RATE_LIMIT if needed.
+        self.selfie_rate_limit = int(_env("SNAP_SELFIE_RATE_LIMIT", "120"))
+        # Photos one guest may add to one event (docs/09), when guest uploads are on.
+        self.guest_upload_limit = int(_env("SNAP_GUEST_UPLOAD_LIMIT", "50"))
+        # Photos per event this laptop is rated for (docs/16, T18): 0 = not measured, so
+        # no warning is shown. Set it from the "Supported event size" row in docs/16.
+        self.rated_photos = int(_env("SNAP_RATED_PHOTOS", "0"))
         # Face process pool (docs/11 architecture rule 2): total workers = max(1, cpu-1),
         # with one of them reserved for selfies so a big indexing backlog cannot delay a
         # guest's selfie. On a single-core machine this still runs 2 processes (1 each)

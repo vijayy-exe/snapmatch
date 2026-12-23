@@ -74,17 +74,17 @@
   --danger: #B3261E;
 
   /* Type (rem at 16px base) */
-  --fs-display: 2.25rem;
-  --lh-display: 1.15;
-  --fs-h1: 1.75rem;
-  --lh-h1: 1.2;
-  --fs-h2: 1.25rem;
-  --lh-h2: 1.3;
+  --fs-display: 3.25rem;
+  --lh-display: 1.04;
+  --fs-h1: 2.25rem;
+  --lh-h1: 1.12;
+  --fs-h2: 1.375rem;
+  --lh-h2: 1.25;
   --fs-body: 1rem;
   --lh-body: 1.5;
-  --fs-small: 0.875rem;
+  --fs-small: 0.9375rem;
   --lh-small: 1.45;
-  --fs-micro: 0.75rem;
+  --fs-micro: 0.8125rem;
   --lh-micro: 1.4;
   --font-display: "Fraunces", Georgia, serif;
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -99,6 +99,7 @@
   --s6: 32px;
   --s7: 48px;
   --s8: 64px;
+  --s9: 96px;
 
   /* Radius, shadow, motion */
   --r-sm: 6px;
@@ -106,8 +107,8 @@
   --r-lg: 16px;
   --r-full: 999px;
   --r-photo: 4px;
-  --sh-1: 0 1px 2px rgb(0 0 0 / 0.06);
-  --sh-2: 0 8px 24px rgb(0 0 0 / 0.12);
+  --sh-1: 0 1px 2px rgb(40 28 16 / 0.08);
+  --sh-2: 0 1px 2px rgb(40 28 16 / 0.06), 0 18px 48px -12px rgb(40 28 16 / 0.22);
   --ease-out: cubic-bezier(.2, .7, .2, 1);
   --dur-1: 150ms;
   --dur-2: 250ms;
@@ -117,19 +118,26 @@
   /* Gallery and viewer sit on near-black in both themes so photos lead
      (visual upgrade "Direction"): a fixed pair, not theme-swapped. */
   --ink-photo: #0E0D0C;
-  --scrim: linear-gradient(to top, rgb(0 0 0 / 0.75), rgb(0 0 0 / 0) 60%);
+  --ink-text: #F6F1EA;
+  --scrim: linear-gradient(to top, rgb(12 9 7 / 0.82), rgb(12 9 7 / 0.34) 38%, rgb(12 9 7 / 0) 66%, rgb(12 9 7 / 0.28));
+
+  /* The accent as text, icon or thin line. An event can pick any colour, and a deep maroon
+     that is perfect for a button is unreadable as text on a dark page. */
+  --accent-ink: var(--accent);
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
 
   /* Guest sticky bottom bars clear the iOS home-indicator safe area. */
   --safe-b: env(safe-area-inset-bottom, 0px);
 
   /* Layout */
-  --content-max-dashboard: 1120px;
+  --content-max-dashboard: 1180px;
   --content-max-guest: 560px;
 }
 
 @media (max-width: 599px) {
   :root {
-    --fs-display: 1.75rem;
+    --fs-display: 2.75rem;
+    --fs-h1: 1.875rem;
   }
 }
 
@@ -146,6 +154,9 @@
     --success: #5CB685;
     --warning: #E0A33A;
     --danger: #F2726A;
+    --accent-ink: color-mix(in srgb, var(--accent) 42%, #FFF4E6);
+    --accent-soft: color-mix(in srgb, var(--accent) 26%, var(--surface));
+    --sh-2: 0 18px 48px -12px rgb(0 0 0 / 0.6);
   }
 }
 :root[data-theme="dark"] {
@@ -158,6 +169,25 @@
   --success: #5CB685;
   --warning: #E0A33A;
   --danger: #F2726A;
+  --accent-ink: color-mix(in srgb, var(--accent) 42%, #FFF4E6);
+  --accent-soft: color-mix(in srgb, var(--accent) 26%, var(--surface));
+  --sh-2: 0 18px 48px -12px rgb(0 0 0 / 0.6);
+}
+
+/* Guest gallery: dark whatever the phone's own setting, so the photos carry the colour. */
+.ink {
+  --bg: var(--ink-photo);
+  --surface: #1B1917;
+  --surface-2: #272421;
+  --border: rgb(255 246 234 / 0.14);
+  --text: var(--ink-text);
+  --text-muted: #ACA399;
+  --success: #5CB685;
+  --warning: #E0A33A;
+  --danger: #F2726A;
+  --accent-ink: color-mix(in srgb, var(--accent) 42%, #FFF4E6);
+  --accent-soft: color-mix(in srgb, var(--accent) 26%, var(--surface));
+  color-scheme: dark;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,160 +1,135 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
-{% block title %}Edit {{ event.name }}{% endblock %}
+{% block title %}Settings: {{ event.name }}{% endblock %}
 
-{% block head %}
-<style>
-  .edit-layout { display: grid; grid-template-columns: 1fr 360px; gap: var(--s5); align-items: start; }
-  @media (max-width: 960px) { .edit-layout { grid-template-columns: 1fr; } }
-  .edit-layout section.card { margin-bottom: var(--s5); }
-  .preview-frame { position: sticky; top: var(--s4); }
-  .preview-frame iframe { width: 100%; height: 640px; border: 1px solid var(--border); border-radius: var(--r-lg); }
-  .branding-row { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); }
-  .branding-row img { width: 64px; height: 64px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface-2); }
-  .accent-swatches { display: flex; gap: var(--s2); flex-wrap: wrap; margin: var(--s2) 0 var(--s4); }
-  .accent-swatches button { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border); cursor: pointer; }
-  .matching-slider-labels { display: flex; justify-content: space-between; font-size: var(--fs-small); color: var(--text-muted); }
-</style>
-{% endblock %}
+{% macro image_row(name, label, has, help) %}
+<div class="branding" style="display:grid;grid-template-columns:96px 1fr;gap:var(--s4);align-items:start;margin-bottom:var(--s5)">
+  {% if has %}<img src="/dashboard/events/{{ event.id }}/branding/{{ name }}" alt="" style="width:96px;height:96px;object-fit:{{ 'cover' if name == 'cover' else 'contain' }};border-radius:var(--r-md);background:var(--surface-2)">
+  {% else %}<div style="width:96px;height:96px;border-radius:var(--r-md);background:var(--surface-2);display:grid;place-items:center;color:var(--text-muted)">{{ ui.icon("image", "icon-lg") }}</div>{% endif %}
+  <div>
+    <form method="post" action="/dashboard/events/{{ event.id }}/branding/{{ name }}" enctype="multipart/form-data" data-auto-submit>
+      <div class="field" style="margin-bottom:var(--s2)"><label for="{{ name }}File">{{ label }}</label>
+        <input type="file" id="{{ name }}File" name="image" accept="image/jpeg,image/png,image/webp,image/heic" required>
+        <span class="help">{{ help }}</span></div>
+      <noscript>{{ ui.button("Upload", variant="secondary", type="submit") }}</noscript>
+    </form>
+    {% if has %}<form method="post" action="/dashboard/events/{{ event.id }}/branding/{{ name }}/remove"><button type="submit" class="link-btn" style="padding:0">Remove</button></form>{% endif %}
+  </div>
+</div>
+{% endmacro %}
 
 {% block content %}
-<p><a href="/dashboard/events/{{ event.id }}" class="text-small">&larr; {{ event.name }}</a></p>
-<h1 class="h1" style="margin-bottom:var(--s5)">Edit event</h1>
+{{ ui.event_head(event, stats, "edit") }}
+{% if image_error %}{{ ui.banner("That file is not a picture we can read. Try a JPEG or PNG.", "danger") }}{% endif %}
 
-<div class="edit-layout">
-  <div>
-    <section class="card">
-      <h2 class="h2">Branding images</h2>
-      <div class="branding-row">
-        <img src="/dashboard/events/{{ event.id }}/branding/cover" onerror="this.style.visibility='hidden'" alt="">
-        <form method="post" action="/dashboard/events/{{ event.id }}/branding/cover" enctype="multipart/form-data" style="flex:1;display:flex;gap:var(--s2)">
-          <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required style="flex:1">
-          {{ ui.button("Upload cover photo", variant="secondary", type="submit") }}
-        </form>
-      </div>
-      <div class="branding-row">
-        <img src="/dashboard/events/{{ event.id }}/branding/logo" onerror="this.style.visibility='hidden'" alt="">
-        <form method="post" action="/dashboard/events/{{ event.id }}/branding/logo" enctype="multipart/form-data" style="flex:1;display:flex;gap:var(--s2)">
-          <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required style="flex:1">
-          {{ ui.button("Upload logo", variant="secondary", type="submit") }}
-        </form>
-      </div>
-    </section>
-
-    <form method="post" action="/dashboard/events/{{ event.id }}/settings">
-      <section class="card">
-        <h2 class="h2">Basics</h2>
-        {{ ui.text_field("name", "Title", value=event.name, required=true) }}
-        {{ ui.text_field("subtitle", "Subtitle", value=event.subtitle, placeholder="27 Jan 2027") }}
-        {{ ui.text_field("event_date", "Date", type="date", value=event.event_date) }}
-        <label class="field">
-          <span class="field-label">Status</span>
-          <select name="status">
-            {% for s in ["draft", "live", "closed", "archived"] %}
-            <option value="{{ s }}" {{ "selected" if event.status == s else "" }}>{{ s|capitalize }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label class="checkbox-row"><input type="checkbox" name="guests_open" {{ "checked" if event.guests_open else "" }}><span>Accept new guest requests</span></label>
-      </section>
-
-      <section class="card">
-        <h2 class="h2">Look</h2>
-        <label class="field">
-          <span class="field-label">Accent colour</span>
-          <input type="color" name="accent_color" value="{{ event.accent_color }}">
-        </label>
-        <div class="accent-swatches">
-          {% for c in ["#7A4E2D", "#7A1F2B", "#2D4A3E", "#1F3A5F", "#5C3D7A", "#8A6D1F"] %}
-          <button type="button" style="background:{{ c }}" data-accent="{{ c }}" aria-label="{{ c }}"></button>
-          {% endfor %}
-        </div>
-        {{ ui.text_field("welcome_line", "Welcome line", value=event.welcome_line) }}
-      </section>
-
-      <section class="card">
-        <h2 class="h2">Guests</h2>
-        <label class="checkbox-row"><input type="checkbox" name="tamil_enabled" {{ "checked" if event.tamil_enabled else "" }}><span>Offer Tamil as a language option</span></label>
-        <label class="checkbox-row"><input type="checkbox" name="delivery_email" {{ "checked" if event.delivery_email else "" }}><span>Let guests ask for an email copy of their link (needs SMTP set up)</span></label>
-        <label class="checkbox-row"><input type="checkbox" name="show_branding_footer" {{ "checked" if event.show_branding_footer else "" }}><span>Show a small "powered by SnapMatch" footer on guest pages</span></label>
-        <label class="field">
-          <span class="field-label">Zip download size allowed</span>
-          <select name="guest_zip_size">
-            <option value="web" {{ "selected" if event.guest_zip_size == "web" else "" }}>Phone size only</option>
-            <option value="original" {{ "selected" if event.guest_zip_size == "original" else "" }}>Phone size and original quality</option>
-          </select>
-        </label>
-        <label class="checkbox-row"><input type="checkbox" name="pin_enabled" {{ "checked" if event.pin_enabled else "" }}><span>Require an event PIN to join (docs/17) -- print it only on table cards, never the poster</span></label>
-      </section>
-
-      <section class="card">
-        <h2 class="h2">Privacy</h2>
-        {{ ui.text_field("retention_days", "Keep data for (days)", type="number", value=event.retention_days) }}
-        {{ ui.text_field("guest_view_until", "Guests can view until (optional)", type="date", value=event.guest_view_until) }}
-        <p class="text-small text-muted"><a href="/privacy" target="_blank">Preview the guest privacy notice</a></p>
-      </section>
-
-      <section class="card">
-        <details>
-          <summary class="h2" style="cursor:pointer">Advanced: matching</summary>
-          <div style="margin-top:var(--s4)">
-            <label class="field">
-              <span class="field-label">Match strictness</span>
-              <input type="range" name="match_threshold" min="0.35" max="0.70" step="0.01" value="{{ "%.2f"|format(event.match_threshold) }}">
-            </label>
-            <div class="matching-slider-labels"><span>Fewer wrong photos</span><span>Fewer missed photos</span></div>
-          </div>
-        </details>
-      </section>
-
-      {{ ui.button("Save changes", type="submit", full=true, size="lg") }}
-    </form>
-
-    {% if event.pin_enabled %}
-    <section class="card">
-      <h2 class="h2">Event PIN</h2>
-      <p class="text-small text-muted" style="margin-bottom:var(--s3)">
-        Guests enter this on the welcome screen before taking a selfie. Print it only on table cards (O8 Share kit) --
-        never the poster, which anyone passing by could see or photograph.
-      </p>
-      <p style="font-family:var(--font-display);font-size:2rem;letter-spacing:0.2em;margin-bottom:var(--s3)">{{ event.guest_pin }}</p>
-      <form method="post" action="/dashboard/events/{{ event.id }}/pin/regenerate"
-           onsubmit="return confirm('Generate a new PIN? The old one will stop working -- guests who already joined keep their gallery.')">
-        {{ ui.button("Generate new PIN", variant="secondary", type="submit") }}
-      </form>
-    </section>
-    {% endif %}
-
-    <section class="card">
-      <h2 class="h2">Backup and export</h2>
-      <p class="text-small text-muted" style="margin-bottom:var(--s3)">
-        Export this event as a zip -- photos, faces and guests included -- to move it to another SnapMatch install (docs/15).
-      </p>
-      {{ ui.button("Export this event", href="/dashboard/events/" ~ event.id ~ "/export", variant="secondary", icon_name="download") }}
-
-      <h2 class="h2" style="margin-top:var(--s5);color:var(--danger)">Delete event</h2>
-      <p class="text-small text-muted" style="margin-bottom:var(--s3)">
-        Permanently removes this event, its photos and all guest data. This cannot be undone -- export it first if you might need it again.
-      </p>
-      <form method="post" action="/dashboard/events/{{ event.id }}/delete"
-           onsubmit="return confirm('Permanently delete {{ event.name }}? This cannot be undone.')">
-        {{ ui.button("Delete event", variant="danger", type="submit") }}
-      </form>
-    </section>
+<div class="section" id="look" style="border-top:0;padding-top:0">
+  <div class="section-intro">
+    <h2>Pictures</h2>
+    <p>The cover fills the top of the guest page and the poster. A photo with calm space at the bottom works best, because the name sits there.</p>
   </div>
-
-  <div class="preview-frame">
-    <h2 class="h2">Guest welcome preview</h2>
-    <p class="text-small text-muted">Updates after you save.</p>
-    <iframe src="{{ guest_url }}" title="Guest welcome preview"></iframe>
+  <div class="section-body">
+    {{ image_row("cover", "Cover photo", event.cover_photo, "Saved as soon as you choose it.") }}
+    {{ image_row("logo", "Logo", event.logo, "Optional. Shown small in the corner.") }}
   </div>
 </div>
 
+<form method="post" action="/dashboard/events/{{ event.id }}/settings" id="eventForm">
+  <section class="section">
+    <div class="section-intro"><h2>The event</h2><p>What guests read when they scan the code.</p>
+      <div style="margin-top:var(--s4)">{{ ui.button("See it as a guest", variant="secondary", icon_name="external-link", href=guest_local ~ "/e/" ~ event.public_id, new_tab=true) }}</div></div>
+    <div class="section-body">
+      {{ ui.text_field("name", "Name", value=event.name, required=true) }}
+      {{ ui.text_field("subtitle", "Line under the name", value=event.subtitle, placeholder="27 January 2027, Chennai") }}
+      {{ ui.text_field("welcome_line", "Welcome line", value=event.welcome_line) }}
+      {{ ui.accent_picker("accent_color", event.accent_color) }}
+      <div class="field-pair">
+        {{ ui.text_field("event_date", "Date", type="date", value=event.event_date) }}
+        <div class="field"><label for="field-status">Status</label>
+          <select id="field-status" name="status">
+            {% for value, label in [("draft", "Draft"), ("live", "Live"), ("closed", "Closed"), ("archived", "Archived")] %}
+            <option value="{{ value }}"{{ " selected" if event.status == value }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <span class="help">Live makes the printed code work from anywhere.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="guests">
+    <div class="section-intro"><h2>Guests</h2><p>What people can do once they are in.</p></div>
+    <div class="section-body toggle-list">
+      {{ ui.toggle("guests_open", "New guests can join", checked=event.guests_open, help="Turn off to stop sign-ups. Galleries that are already open keep working.") }}
+      {{ ui.toggle("guest_uploads", "Guests can add their own photos", checked=event.guest_uploads, help="You approve each one before anybody else sees it.") }}
+      {{ ui.toggle("tamil_enabled", "Offer Tamil", checked=event.tamil_enabled, help="Guests switch between English and Tamil themselves.") }}
+      {{ ui.toggle("pin_enabled", "Ask for a PIN", checked=event.pin_enabled, help="Four digits, printed on the table cards and never on the poster.") }}
+      {{ ui.toggle("delivery_email", "Guests can ask for emails", checked=event.delivery_email, help="Needs an email account in Settings.") }}
+      {{ ui.toggle("show_branding_footer", "Show \"Made with SnapMatch\"", checked=event.show_branding_footer) }}
+      <div class="field" style="padding-top:var(--s4);border-top:1px solid var(--border)"><label for="field-zip">Download quality</label>
+        <select id="field-zip" name="guest_zip_size">
+          <option value="web"{{ " selected" if event.guest_zip_size == "web" }}>Phone size, quick on mobile data</option>
+          <option value="original"{{ " selected" if event.guest_zip_size == "original" }}>Phone size and original quality</option>
+        </select></div>
+    </div>
+  </section>
+
+  <section class="section" id="privacy">
+    <div class="section-intro"><h2>Deletion dates</h2><p>Photos, face patterns and guest links are deleted automatically.
+      {%- if event.expires_at %} With the saved settings, that is on <b>{{ event.expires_at.date()|nice_date }}</b>.{% endif %}</p></div>
+    <div class="section-body field-pair">
+      {{ ui.text_field("retention_days", "Delete everything after (days)", type="number", value=event.retention_days, min=1, max=365, help="Counted from the event date.") }}
+      {{ ui.text_field("guest_view_until", "Last day guests can look", type="date", value=event.guest_view_until, help="Optional. Leave empty to allow it until deletion.") }}
+    </div>
+  </section>
+
+  <section class="section" id="matching">
+    <div class="section-intro"><h2>Matching</h2><p>Move this only if several guests report wrong or missing photos. Every guest is matched again when you save.</p></div>
+    <div class="section-body">
+      <div class="field"><label for="field-threshold">How sure we need to be</label>
+        <input type="range" id="field-threshold" name="match_threshold" min="0.35" max="0.70" step="0.01" value="{{ "%.2f"|format(event.match_threshold) }}" aria-describedby="thresholdEnds">
+        <span class="help row row-between" id="thresholdEnds"><span>Fewer wrong photos</span><span>Fewer missed photos</span></span></div>
+    </div>
+  </section>
+
+  <div class="save-bar"><span class="text-small text-muted" id="dirtyNote" hidden>You have unsaved changes</span>{{ ui.button("Save changes", type="submit") }}</div>
+</form>
+
+{% if event.pin_enabled %}
+<section class="section" id="pin">
+  <div class="section-intro"><h2>Event PIN</h2><p>Guests type this before the selfie. It is on the table cards.</p></div>
+  <div class="section-body row row-between">
+    <span class="tabular-nums" style="font-family:var(--font-display);font-size:2.75rem;letter-spacing:0.12em;line-height:1">{{ event.guest_pin }}</span>
+    <form method="post" action="/dashboard/events/{{ event.id }}/pin/regenerate" data-confirm="Cards you have already printed will show the old PIN, and it stops working. Guests who have joined are not affected."
+          data-confirm-title="Make a new PIN?" data-confirm-action="Make a new PIN">
+      {{ ui.button("Make a new PIN", variant="secondary", type="submit") }}
+    </form>
+  </div>
+</section>
+{% endif %}
+
+<section class="section">
+  <div class="section-intro"><h2>Copy or delete</h2><p>An export holds the photos, faces and guests. Another laptop with SnapMatch can import it.</p></div>
+  <div class="section-body row">
+    {{ ui.button("Export this event", href="/dashboard/events/" ~ event.id ~ "/export", variant="secondary", icon_name="download") }}
+    <form method="post" action="/dashboard/events/{{ event.id }}/delete"
+          data-confirm="{{ stats.photos }} photos, {{ stats.guests }} guests and every gallery link for &quot;{{ event.name }}&quot; go for good. Export it first if you may need it again."
+          data-confirm-title="Delete this event?" data-confirm-action="Delete event">
+      {{ ui.button("Delete event", variant="quiet-danger", type="submit", icon_name="trash-2") }}
+    </form>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
 <script>
-  document.querySelectorAll("[data-accent]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelector('input[name="accent_color"]').value = btn.getAttribute("data-accent");
-    });
+  document.querySelectorAll("[data-auto-submit] input[type=file]").forEach((input) => {
+    input.addEventListener("change", () => { if (input.files.length) input.form.submit(); });
   });
+  (() => {
+    const form = document.getElementById("eventForm");
+    let dirty = false;
+    form.addEventListener("input", () => { dirty = true; document.getElementById("dirtyNote").hidden = false; });
+    form.addEventListener("submit", () => { dirty = false; });
+    window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+  })();
 </script>
 {% endblock %}

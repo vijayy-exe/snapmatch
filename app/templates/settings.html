@@ -2,86 +2,92 @@
 {% import "components/ui.html" as ui %}
 {% block title %}Settings{% endblock %}
 
+{% macro saved_note(which) %}{% if saved == which %}{{ ui.banner("Saved.", "success") }}{% endif %}{% endmacro %}
+
 {% block content %}
-<p><a href="/dashboard" class="text-small">&larr; All events</a></p>
-<h1 class="h1" style="margin-bottom:var(--s5)">Settings</h1>
+<div class="page-head"><h1>Settings</h1></div>
 
-<section class="card" style="margin-bottom:var(--s5)">
-  <h2 class="h2">Network mode</h2>
-  <p class="text-small text-muted">How guests reach this laptop (docs/15). The event dashboard's QR updates to match.</p>
-  <form method="post" action="/dashboard/settings/network">
-    <label class="checkbox-row">
-      <input type="radio" name="network_mode" value="internet" {{ "checked" if network_mode == "internet" else "" }}>
-      <span><b>Internet via relay</b> -- guests scan a QR that works from anywhere (recommended)</span>
-    </label>
-    <label class="checkbox-row">
-      <input type="radio" name="network_mode" value="lan" {{ "checked" if network_mode == "lan" else "" }}>
-      <span><b>Local Wi-Fi only</b> -- for a venue with no internet; guests must join your Wi-Fi first</span>
-    </label>
-
-    <div style="margin-top:var(--s4)">
-      {{ ui.text_field("wifi_ssid", "Wi-Fi network name (for the Local Wi-Fi QR)", value=wifi_ssid, placeholder="VenueWiFi") }}
-      {{ ui.text_field("wifi_password", "Wi-Fi password", type="password", value=wifi_password) }}
-    </div>
-    {{ ui.button("Save", type="submit") }}
-  </form>
+<section class="section" id="privacy">
+  <div class="section-intro"><h2>You</h2><p>Guests see both of these: your name on the welcome page and the contact on the <a href="{{ guest_local }}/privacy" target="_blank" rel="noopener">privacy notice</a>.</p></div>
+  <div class="section-body">
+    {{ saved_note("profile") }}
+    <form method="post" action="/dashboard/settings/profile">
+      {{ ui.text_field("name", "Your name or studio", value=organiser.name, required=true) }}
+      {{ ui.text_field("privacy_contact", "Privacy contact", value=privacy_contact or "", placeholder="An email address or phone number",
+                       help="Who a guest can ask about their photos and data.") }}
+      {{ ui.button("Save", type="submit") }}
+    </form>
+  </div>
 </section>
 
-<section class="card">
-  <h2 class="h2">Relay</h2>
-  {% if relay_url %}
-  <p class="text-small">Configured: <code>{{ relay_url }}</code></p>
-  {% else %}
-  <p class="text-small text-muted">No relay configured -- guest links point straight at the tunnel's own address,
-    which changes every time the laptop restarts. Deploy relay/ (see relay/README.md) and set SNAP_RELAY_URL to
-    get a QR that never needs reprinting.</p>
-  {% endif %}
-  {% if tunnel %}
-  <p class="text-small">Tunnel status: {{ ui.status_dot(tunnel.status, tunnel.status|capitalize) }}
-    {% if tunnel.current_url %}&middot; {{ tunnel.current_url }}{% endif %}</p>
-  {% if tunnel.last_error %}<p class="text-small text-muted">{{ tunnel.last_error }}</p>{% endif %}
-  {% else %}
-  <p class="text-small text-muted">Tunnel not running.</p>
-  {% endif %}
+<section class="section" id="connection">
+  <div class="section-intro"><h2>Connection</h2><p>How guests' phones reach this laptop. The codes and links follow what you choose here.</p></div>
+  <div class="section-body">
+    {{ saved_note("connection") }}
+    <form method="post" action="/dashboard/settings/network">
+      {{ ui.radio("network_mode", "internet", "Over the internet", checked=network_mode == "internet", help="Guests use their own mobile data. Best for almost every event.") }}
+      {{ ui.radio("network_mode", "lan", "This Wi-Fi only", checked=network_mode == "lan", help="For a venue without internet. Guests join your Wi-Fi first. The Mac may ask to allow incoming connections: choose Allow." ~ (" This laptop is " ~ lan_ip ~ " on the Wi-Fi." if lan_ip else "")) }}
+      <div class="field-pair" style="margin-top:var(--s4)">
+        {{ ui.text_field("wifi_ssid", "Wi-Fi name", value=wifi_ssid or "", autocomplete="off", help="Makes a code that joins the Wi-Fi.") }}
+        {{ ui.text_field("wifi_password", "Wi-Fi password", type="password", value=wifi_password or "", autocomplete="off") }}
+      </div>
+      {{ ui.button("Save", type="submit") }}
+    </form>
+    <dl class="facts" style="margin:var(--s6) 0 0">
+      <div class="row row-between" style="padding:12px 0;border-top:1px solid var(--border)"><dt>Permanent address (relay)</dt>
+        <dd style="margin:0">{% if relay_url %}<code>{{ relay_url }}</code>{% else %}Not set up{% endif %}</dd></div>
+      <div class="row row-between" style="padding:12px 0;border-top:1px solid var(--border)"><dt>Internet link</dt>
+        <dd style="margin:0">{% if tunnel %}{{ ui.status_dot(tunnel.status, tunnel.status|capitalize) }}{% else %}Not running{% endif %}</dd></div>
+    </dl>
+    {% if tunnel and tunnel.last_error %}<p class="text-small text-muted">{{ tunnel.last_error }}</p>{% endif %}
+    {% if not relay_url %}{{ ui.banner("Without the relay, the address changes every time SnapMatch starts, and printed codes stop working. relay/README.md has the steps.", "warning") }}{% endif %}
+  </div>
 </section>
 
-<section class="card" style="margin-top:var(--s5)">
-  <h2 class="h2">Email</h2>
-  <p class="text-small text-muted">
-    Email is optional (docs/14) -- guests never need it to see their photos. Turn it on per event
-    in that event's "Edit event" page once SMTP works here. A guest can always stop emails with
-    one click, from any email or from their gallery settings.
-  </p>
-
-  <form method="post" action="/dashboard/settings/smtp" style="margin-top:var(--s4)">
-    {{ ui.text_field("smtp_host", "SMTP host", value=smtp.host, placeholder="smtp.gmail.com") }}
-    {{ ui.text_field("smtp_port", "SMTP port", type="number", value=smtp.port) }}
-    {{ ui.text_field("smtp_user", "SMTP username", value=smtp.user, placeholder="yourwedding.photos@gmail.com") }}
-    {{ ui.text_field("smtp_password", "SMTP password", type="password", placeholder="Leave blank to keep the saved password",
-                    help="Using Gmail: turn on 2-step verification, then create an App Password at myaccount.google.com/apppasswords -- use that here, not your normal Gmail password.") }}
-    {{ ui.text_field("mail_from", "From address", value=smtp.mail_from, placeholder="Priya & Arjun's Wedding <yourwedding.photos@gmail.com>") }}
-    {{ ui.text_field("mail_daily_cap", "Daily email limit", type="number", value=smtp.daily_cap,
-                    help="Protects your email account from being flagged for sending too much in one day. Extra emails wait for the next day.") }}
-    {{ ui.button("Save", type="submit") }}
-  </form>
-
-  <p class="text-small text-muted" style="margin-top:var(--s4)">Sent in the last 24h: {{ sent_today }} / {{ smtp.daily_cap }}</p>
-
-  <form method="post" action="/dashboard/settings/smtp/test" style="margin-top:var(--s4);display:flex;gap:var(--s2);align-items:flex-end">
-    <div style="flex:1">{{ ui.text_field("test_email", "Send a test email to", value=test_email_to or "", placeholder="you@example.com") }}</div>
-    {{ ui.button("Send test", variant="secondary", type="submit") }}
-  </form>
-  {% if test_email_sent %}{{ ui.banner("Test email sent to " ~ test_email_to ~ ". Check your inbox (and spam folder).", "success") }}{% endif %}
-  {% if test_email_error %}{{ ui.banner("Could not send: " ~ test_email_error, "danger") }}{% endif %}
+<section class="section" id="password">
+  <div class="section-intro"><h2>Dashboard password</h2><p>Worth having if the laptop stands somewhere people pass by. Guests never need it.</p></div>
+  <div class="section-body">
+    {{ saved_note("password") }}
+    <form method="post" action="/dashboard/settings/password">
+      {% if organiser.password_hash %}{{ ui.text_field("current", "Current password", type="password", autocomplete="current-password", error=password_error or "") }}{% endif %}
+      {{ ui.text_field("password", "New password", type="password", autocomplete="new-password", error="" if organiser.password_hash else (password_error or ""),
+                       help="8 characters or more." ~ (" Leave it empty to remove the password." if organiser.password_hash else "")) }}
+      {{ ui.button("Change password" if organiser.password_hash else "Set password", type="submit") }}
+    </form>
+  </div>
 </section>
 
-<section class="card" style="margin-top:var(--s5)">
-  <h2 class="h2">Backup and export</h2>
-  <p class="text-small text-muted" style="margin-bottom:var(--s3)">
-    Downloads a zip of the whole database and every event's photos (docs/15) -- save it to a USB
-    drive or an external disk using your browser's own save dialog. To move a single event to
-    another SnapMatch install instead, use "Export this event" on that event's edit page.
-  </p>
-  {{ ui.button("Back up now", href="/dashboard/settings/backup", variant="secondary", icon_name="download") }}
+<section class="section" id="email">
+  <div class="section-intro"><h2>Email</h2><p>Optional. Guests never need it to see their photos. Once it works here, turn it on for an event in that event's settings.</p></div>
+  <div class="section-body">
+    {{ saved_note("email") }}
+    {% if test_email_sent %}{{ ui.banner("Test email sent to " ~ test_email_to ~ ". Check the inbox and the spam folder.", "success") }}{% endif %}
+    {% if test_email_error %}{{ ui.banner("The test email did not go out: " ~ test_email_error, "danger") }}{% endif %}
+    <form method="post" action="/dashboard/settings/smtp">
+      <div class="field-pair">
+        {{ ui.text_field("smtp_host", "Mail server", value=smtp.host or "", placeholder="smtp.gmail.com") }}
+        {{ ui.text_field("smtp_port", "Port", type="number", value=smtp.port) }}
+      </div>
+      {{ ui.text_field("smtp_user", "Username", value=smtp.user or "", placeholder="yourwedding.photos@gmail.com", autocomplete="off") }}
+      {{ ui.text_field("smtp_password", "Password", type="password", placeholder="Leave empty to keep the saved one", autocomplete="new-password",
+                       help="For Gmail, turn on 2-step verification and make an App Password at myaccount.google.com/apppasswords. Your normal password does not work here.") }}
+      {{ ui.text_field("mail_from", "From", value=smtp.mail_from or "", placeholder="Priya and Arjun <yourwedding.photos@gmail.com>") }}
+      {{ ui.text_field("mail_daily_cap", "Most emails in a day", type="number", value=smtp.daily_cap,
+                       help="Keeps your account from being flagged. The rest go out the next day. Sent in the last 24 hours: %d."|format(sent_today)) }}
+      {{ ui.button("Save", type="submit") }}
+    </form>
+    <form method="post" action="/dashboard/settings/smtp/test" style="margin-top:var(--s6)">
+      {{ ui.text_field("test_email", "Send a test email to", type="email", value=test_email_to or "", placeholder="you@example.com", required=true) }}
+      {{ ui.button("Send test", variant="secondary", type="submit", icon_name="mail") }}
+    </form>
+  </div>
+</section>
+
+<section class="section" id="backup">
+  <div class="section-intro"><h2>Backup</h2><p>Everything in one zip: all events, photos and guests. Keep it on a USB drive, and keep it safe, because it holds guests' data.</p></div>
+  <div class="section-body">
+    {{ ui.button("Back up now", href="/dashboard/settings/backup", variant="secondary", icon_name="download") }}
+    <p class="text-small text-muted" style="margin-top:var(--s4)">To move one event to another laptop, use "Export this event" in that event's settings.</p>
+  </div>
 </section>
 {% endblock %}

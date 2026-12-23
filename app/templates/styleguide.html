@@ -3,7 +3,7 @@
 {% block title %}Styleguide{% endblock %}
 {% block content %}
 <h1>Styleguide</h1>
-<p class="text-muted">Every component in docs/12-design-system.md, in every state. This page is the visual test for T3 -- screenshot it with scripts/screenshots.py at 360px and 1280px, light and dark.</p>
+<p class="text-muted">Every component in docs/12-design-system.md, in every state. Screenshot it with scripts/screenshots.py.</p>
 
 <h2>Buttons</h2>
 <div class="card" style="display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center">
@@ -92,7 +92,7 @@
 {% endcall %}
 
 <h2>Toasts</h2>
-<div class="card" style="display:flex;gap:var(--s3)">
+<div class="card" style="display:flex;flex-wrap:wrap;gap:var(--s3)">
   <button type="button" class="btn btn-secondary" onclick="showToast('Saved.', 'success')">Show success toast</button>
   <button type="button" class="btn btn-secondary" onclick="showToast('Something went wrong.', 'error')">Show error toast</button>
   <button type="button" class="btn btn-secondary" onclick="showToast('Copied to clipboard.')">Show info toast</button>
@@ -122,7 +122,7 @@
 <div class="card">{{ ui.skeleton_grid(6) }}</div>
 
 <h2>Badges</h2>
-<div class="card" style="display:flex;gap:var(--s2)">
+<div class="card" style="display:flex;flex-wrap:wrap;gap:var(--s2)">
   {{ ui.badge("Processing") }}
   {{ ui.badge("New", "accent") }}
   {{ ui.badge("Shared by a guest", "success") }}
@@ -157,7 +157,7 @@
 </div>
 
 <h2>Status dot</h2>
-<div class="card" style="display:flex;gap:var(--s5)">
+<div class="card" style="display:flex;flex-wrap:wrap;gap:var(--s5)">
   {{ ui.status_dot("online", "Online") }}
   {{ ui.status_dot("starting", "Starting") }}
   {{ ui.status_dot("offline", "Offline") }}

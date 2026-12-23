@@ -24,6 +24,12 @@ WATCH_FOLDER_INTERVAL = 10  # docs/13 O5 "Watch a folder... every 10s"
 
 log = logging.getLogger("snapmatch.worker")
 
+# Held while matches are worked out and saved. The worker (a new photo) and a guest (a new
+# selfie, "Me", "Not me") both read the current matches, decide what they should be, and
+# write the difference. Overlapping, each could insert the same guest and photo, and the
+# loser failed on the unique constraint: a guest saw an error, or a photo was marked failed.
+WRITE_LOCK = threading.RLock()
+
 
 def _matchable(face: Face) -> bool:
     """Whether a stored face is good enough to carry an identity.
@@ -272,7 +278,8 @@ def match_photo(db: Session, photo: Photo) -> int:
 
 def _photos_with_faces(db: Session, event_id: int) -> list[Photo]:
     return db.scalars(
-        select(Photo).where(Photo.event_id == event_id, Photo.face_count > 0).order_by(Photo.id)
+        select(Photo).where(Photo.event_id == event_id, Photo.face_count > 0,
+                            Photo.approval == "approved").order_by(Photo.id)
     ).all()
 
 
@@ -398,8 +405,9 @@ def process_photo(db: Session, photo: Photo) -> None:
     try:
         path = storage.photo_path(photo.event_id, photo.storage_key, "original")
         found = pool.detect_photo_sync(str(path))  # runs in the face process pool
-        _apply_detection_result(db, photo, found)
-        db.commit()
+        with WRITE_LOCK:
+            _apply_detection_result(db, photo, found)
+            db.commit()
     except Exception as exc:  # noqa: BLE001
         _mark_failed(db, photo, exc)
 
@@ -409,15 +417,21 @@ def process_pending(db: Session, limit: int = 20) -> int:
     backlog is spread across all photo workers at once (docs/11 architecture rule 2) --
     submitting and blocking one at a time would only ever use one core, no matter how
     many workers the pool has."""
-    photos = db.scalars(select(Photo).where(Photo.status == "pending").order_by(Photo.id).limit(limit)).all()
+    # A guest's photo waits for the organiser's approval before anyone's face is looked for.
+    photos = db.scalars(select(Photo).where(Photo.status == "pending", Photo.approval == "approved")
+                        .order_by(Photo.id).limit(limit)).all()
     if not photos:
         return 0
     jobs = [(p, pool.submit_photo(str(storage.photo_path(p.event_id, p.storage_key, "original")))) for p in photos]
     for p, future in jobs:
         try:
             found = future.result()
-            _apply_detection_result(db, p, found)
-            db.commit()
+            with WRITE_LOCK:
+                if db.scalar(select(Photo.id).where(Photo.id == p.id)) is None:
+                    db.expunge(p)  # deleted while it was being searched for faces
+                    continue
+                _apply_detection_result(db, p, found)
+                db.commit()
         except Exception as exc:  # noqa: BLE001
             _mark_failed(db, p, exc)
     return len(photos)
@@ -439,7 +453,12 @@ def notify_guests(db: Session) -> int:
         # having email delivery on all mean there is nothing to send here.
         if not g.email or not g.email_opt_in or not g.event.delivery_email:
             continue
-        fresh = [m for m in g.matches if not m.notified and not m.hidden]
+        if g.event.gallery_closed:
+            continue
+        # Only photos the guest will actually find in the gallery: not the "maybe" ones,
+        # and not ones the organiser has hidden.
+        fresh = [m for m in g.matches if not m.notified and not m.hidden
+                 and (m.band == "strong" or m.confirmed) and not m.photo.hidden]
         if not fresh:
             continue
         if g.last_notified_at and now - g.last_notified_at < window:
@@ -484,7 +503,8 @@ def scan_watch_folders(db: Session) -> int:
     imported = 0
     events = db.scalars(select(Event).where(Event.watch_folder != "")).all()
     for event in events:
-        result = importing.import_from_folder(db, event, event.watch_folder, source="watch_folder")
+        result = importing.import_from_folder(db, event, event.watch_folder, source="watch_folder",
+                                              skip_seen=True)
         imported += result.get("saved", 0)
     return imported
 
@@ -495,6 +515,7 @@ def purge_expired(db: Session) -> int:
     removed = 0
     for event in db.scalars(select(Event)).all():
         if event.expires_at <= now:
+            log.info("event %s is past its retention date, deleting it", event.id)
             storage.delete_event(event.id)
             # guest_vectors before faces: its rows reference faces.id, and this is a
             # bulk delete, so nothing else would clear them. They hold face vectors
@@ -521,16 +542,24 @@ class Worker(threading.Thread):
         super().__init__(name="snapmatch-worker")
         self._stop_event = threading.Event()
         self._last_purge = 0.0
-        self._last_watch_scan = 0.0
+        self._watcher = threading.Thread(target=self._watch_folders, name="snapmatch-watch", daemon=True)
+
+    def _watch_folders(self) -> None:
+        """On its own thread: copying in a full memory card takes minutes, and the photos
+        already in should be searched for faces meanwhile, not after the last one."""
+        while not self._stop_event.is_set():
+            try:
+                with SessionLocal() as db:
+                    scan_watch_folders(db)
+            except Exception:  # noqa: BLE001
+                log.exception("watch folder error")
+            self._stop_event.wait(WATCH_FOLDER_INTERVAL)
 
     def run(self) -> None:
+        self._watcher.start()
         while not self._stop_event.is_set():
             try:
                 run_once()
-                if time.time() - self._last_watch_scan > WATCH_FOLDER_INTERVAL:
-                    with SessionLocal() as db:
-                        scan_watch_folders(db)
-                    self._last_watch_scan = time.time()
                 if time.time() - self._last_purge > 3600:
                     with SessionLocal() as db:
                         purge_expired(db)

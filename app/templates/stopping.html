@@ -1,8 +1,8 @@
 {% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}Stopping{% endblock %}
+{% block mainclass %}page-focus{% endblock %}
 {% block content %}
-<div class="card narrow">
-  <h1>Stopping SnapMatch</h1>
-  <p>The app, the tunnel and the face workers are shutting down. Guests will stop being
-  able to reach this event once this finishes -- closing this tab is safe.</p>
-</div>
+{{ ui.empty_state("Stopping SnapMatch", "Guests can no longer open their photos. Start the app again whenever you need it. You can close this tab.", icon_name="power") }}
 {% endblock %}
+{% block footer %}{% endblock %}

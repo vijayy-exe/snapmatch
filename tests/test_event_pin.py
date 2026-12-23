@@ -6,6 +6,8 @@ from __future__ import annotations
 from app.admin.app import generate_guest_pin
 from app.db import Event
 
+from app.guest.app import PIN_RATE_LIMIT
+
 from .conftest import FIXTURES, make_event, make_organiser, setup_via_wizard
 
 
@@ -100,7 +102,7 @@ def test_selfie_needs_no_pin_when_not_enabled(db, guest_client):
 def test_pin_guessing_is_rate_limited(db, guest_client):
     make_organiser(db)
     event = make_event(db, pin_enabled=True, guest_pin="1234")
-    for _ in range(10):
+    for _ in range(PIN_RATE_LIMIT):
         _submit(guest_client, event, pin="0000")
     resp = _submit(guest_client, event, pin="0000")
     assert resp.status_code == 429

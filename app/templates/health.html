@@ -1,64 +1,52 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
-{% block title %}System health{% endblock %}
+{% block title %}Health{% endblock %}
 
 {% block content %}
-<p><a href="/dashboard" class="text-small">&larr; All events</a></p>
-<h1 class="h1" style="margin-bottom:var(--s5)">System health</h1>
+<div class="page-head"><div><h1>Health</h1><p class="lead">How this laptop is coping.</p></div>
+  {{ ui.copy_button("diagnostics", "Copy diagnostics") }}</div>
 
-<section class="card" style="margin-bottom:var(--s5)">
-  <h2 class="h2">This laptop</h2>
-  <div style="display:flex;gap:var(--s6);flex-wrap:wrap;margin-bottom:var(--s4)">
-    {{ ui.stat(health.cpu_percent ~ "%", "CPU (" ~ health.cpu_count ~ " cores)") }}
-    {{ ui.stat(health.memory_percent ~ "%", "Memory used") }}
-    {{ ui.stat((health.disk_fraction * 100)|round|int ~ "%" if health.disk_fraction is not none else "--", "Disk used") }}
+<section class="section">
+  <div class="section-intro"><h2>Laptop</h2><p>{{ health.cpu_count }} processor cores, {{ health.memory_total_gb }} GB of memory.</p></div>
+  <div class="section-body" style="max-width:none">
+    <div class="stat-grid">
+      <div>{{ ui.stat(health.cpu_percent|round|int ~ "%", "processor in use") }}<div style="margin-top:var(--s3)">{{ ui.progress(pct=health.cpu_percent, warn=health.cpu_percent >= 95) }}</div></div>
+      <div>{{ ui.stat(health.memory_percent|round|int ~ "%", "memory in use") }}<div style="margin-top:var(--s3)">{{ ui.progress(pct=health.memory_percent, warn=health.memory_percent >= 90) }}</div></div>
+      <div>{{ ui.stat((health.disk_free_gb|round|int if health.disk_free_gb >= 10 else health.disk_free_gb) ~ " GB" if health.disk_free_gb is not none else "Unknown", "disk space free") }}
+        {%- if health.disk_fraction is not none %}<div style="margin-top:var(--s3)">{{ ui.progress(pct=health.disk_fraction * 100, warn=health.disk_fraction >= 0.9) }}</div>{% endif %}</div>
+    </div>
+    {% if health.disk_free_gb is not none and health.disk_free_gb < 20 %}<div style="margin-top:var(--s5)">{{ ui.banner("Clear at least 20 GB before a big event. Photos and their smaller copies need the room.", "warning") }}</div>{% endif %}
   </div>
-
-  <p class="text-small text-muted" style="margin-bottom:var(--s2)">Memory: {{ health.memory_used_gb }} GB of {{ health.memory_total_gb }} GB</p>
-  {{ ui.progress(pct=health.memory_percent, text="") }}
-
-  <p class="text-small text-muted" style="margin:var(--s4) 0 var(--s2)">Disk free: {{ health.disk_free_gb ~ " GB" if health.disk_free_gb is not none else "unknown" }}</p>
-  {{ ui.progress(pct=(health.disk_fraction * 100) if health.disk_fraction is not none else none, text="") }}
 </section>
 
-<section class="card" style="margin-bottom:var(--s5)">
-  <h2 class="h2">Matching</h2>
-  <div style="display:flex;gap:var(--s6);flex-wrap:wrap">
-    {{ ui.stat(health.photo_workers, "Photo workers") }}
-    {{ ui.stat(health.selfie_workers, "Selfie workers") }}
-    {{ ui.stat(health.queue_pending, "Photos waiting") }}
-    {{ ui.stat(health.queue_failed, "Photos failed") }}
+<section class="section">
+  <div class="section-intro"><h2>Finding faces</h2><p>Selfies are always handled before photos, so guests are not kept waiting.</p></div>
+  <div class="section-body" style="max-width:none">
+    <div class="stat-grid">
+      {{ ui.stat("{:,}".format(health.queue_pending), "photos still to search") }}
+      {{ ui.stat("{:,}".format(health.queue_failed), "photos failed") }}
+      {{ ui.stat(health.photo_workers, "working on photos") }}
+      {{ ui.stat(health.selfie_workers, "working on selfies") }}
+    </div>
+    {% if health.queue_failed > 0 %}<div style="margin-top:var(--s5)">{{ ui.banner("Failed photos are not tried again by themselves. Open the event's photos, choose Failed, select them and press Try again.", "warning") }}</div>{% endif %}
   </div>
-  {% if health.queue_failed > 0 %}
-  {{ ui.banner(health.queue_failed ~ " photo" ~ ("s" if health.queue_failed != 1 else "") ~ " failed to process. They will not be retried automatically.", "warning") }}
-  {% endif %}
 </section>
 
-<section class="card" style="margin-bottom:var(--s5)">
-  <h2 class="h2">Connection</h2>
-  <p class="text-small">Tunnel: {{ ui.status_dot(health.link.state, health.link.label) }}
-    {% if health.link.url %}&middot; <code>{{ health.link.url }}</code>{% endif %}</p>
-  {% if health.tunnel_last_error %}<p class="text-small text-muted">{{ health.tunnel_last_error }}</p>{% endif %}
-
-  <p class="text-small" style="margin-top:var(--s4)">Relay:
-    {% if not health.relay_configured %}
-    {{ ui.badge("Not configured", "neutral") }}
-    {% elif health.relay_registered %}
-    {{ ui.badge("Registered", "success") }}
-    {% else %}
-    {{ ui.badge("Not registered", "warning") }}
-    {% endif %}
-  </p>
-  {% if health.relay_last_error %}<p class="text-small text-muted">{{ health.relay_last_error }}</p>{% endif %}
+<section class="section">
+  <div class="section-intro"><h2>Connection</h2></div>
+  <div class="section-body">
+    <div class="row row-between" style="padding-bottom:12px"><span>Internet link</span>{{ ui.status_dot(health.link.state, health.link.label) }}</div>
+    {% if health.link.url %}<p class="text-small text-muted"><code>{{ health.link.url }}</code></p>{% endif %}
+    {% if health.tunnel_last_error %}<p class="text-small text-muted">{{ health.tunnel_last_error }}</p>{% endif %}
+    <div class="row row-between" style="padding:12px 0;border-top:1px solid var(--border)"><span>Permanent address (relay)</span>
+      {% if not health.relay_configured %}{{ ui.badge("Not set up") }}{% elif health.relay_registered %}{{ ui.badge("Working", "success") }}{% else %}{{ ui.badge("Not connected", "warning") }}{% endif %}</div>
+    {% if health.relay_last_error %}<p class="text-small text-muted">{{ health.relay_last_error }}</p>{% endif %}
+    <div class="row row-between" style="padding:12px 0;border-top:1px solid var(--border)"><span>SnapMatch version</span><span class="tabular-nums">{{ version }}</span></div>
+  </div>
 </section>
 
-<section class="card">
-  <h2 class="h2">Diagnostics</h2>
-  <p class="text-small text-muted" style="margin-bottom:var(--s4)">
-    A plain-text summary for troubleshooting. No guest emails, tokens, selfies or face data are ever
-    included here -- just counts and status.
-  </p>
-  <pre id="diagnostics" style="display:none">System health
+{# Counts and status only: never emails, tokens, selfies or face data. #}
+<pre id="diagnostics" hidden>SnapMatch {{ version }}
 CPU: {{ health.cpu_percent }}% ({{ health.cpu_count }} cores)
 Memory: {{ health.memory_percent }}% ({{ health.memory_used_gb }} / {{ health.memory_total_gb }} GB)
 Disk free: {{ health.disk_free_gb ~ " GB" if health.disk_free_gb is not none else "unknown" }}
@@ -71,18 +59,4 @@ Tunnel last error: {{ health.tunnel_last_error or "none" }}
 Relay configured: {{ "yes" if health.relay_configured else "no" }}
 Relay registered: {{ "yes" if health.relay_registered else "no" }}
 Relay last error: {{ health.relay_last_error or "none" }}</pre>
-  <button type="button" class="btn btn-secondary" data-copy="diagnostics">{{ ui.icon("copy") }} Copy diagnostics</button>
-</section>
-
-<script>
-  document.querySelectorAll("[data-copy]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const text = document.getElementById(btn.getAttribute("data-copy")).textContent;
-      try {
-        await navigator.clipboard.writeText(text);
-        window.showToast && window.showToast("Copied", "success");
-      } catch (e) { /* clipboard blocked */ }
-    });
-  });
-</script>
 {% endblock %}

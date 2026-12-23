@@ -1,47 +1,32 @@
+{% import "components/ui.html" as ui %}
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>{{ event.name }} -- poster</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ event.name }}: poster</title>
 <link rel="stylesheet" href="/static/css/tokens.css">
-<style>
-  * { box-sizing: border-box; }
-  body { font-family: var(--font-ui, system-ui, sans-serif); margin: 0; padding: 0; color: #111; background: #fff; }
-  .sheet { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 20mm; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .cover { width: 100%; max-width: 140mm; height: 60mm; border-radius: 12px; background: {{ event.accent_color }}; margin-bottom: 10mm; background-size: cover; background-position: center;
-          {% if event.cover_photo %}background-image: url('/dashboard/events/{{ event.id }}/branding/cover');{% endif %} }
-  .logo { height: 16mm; margin-bottom: 6mm; }
-  .eyebrow { font-size: 12pt; letter-spacing: 0.1em; text-transform: uppercase; color: {{ event.accent_color }}; margin: 0 0 3mm; }
-  h1 { font-size: 38pt; font-style: italic; font-weight: 500; margin: 0 0 4mm; font-family: var(--font-display, serif); }
-  .sub { font-size: 14pt; letter-spacing: 0.04em; color: #666; margin-bottom: 12mm; }
-  .qr-frame { display: inline-block; padding: 6mm; border: 1pt solid {{ event.accent_color }}; border-radius: 4mm; margin-bottom: 10mm; }
-  img.qr { width: 80mm; height: 80mm; display: block; }
-  ol { display: inline-block; text-align: left; font-size: 15pt; line-height: 1.8; margin: 0; }
-  .url { color: #777; font-size: 10pt; margin-top: 8mm; word-break: break-all; }
-  .made-with { color: #999; font-size: 9pt; margin-top: 10mm; }
-  .noprint { margin-top: 10mm; }
-  @media print { .noprint { display: none; } .sheet { width: auto; min-height: auto; } }
-</style>
+<link rel="stylesheet" href="/static/css/print.css">
+<script>if (window.top !== window) document.documentElement.classList.add("framed");</script>
+<style>@page { size: A4 portrait; margin: 0; }</style>
 </head>
-<body>
-<div class="sheet">
-  {% if event.logo %}<img class="logo" src="/dashboard/events/{{ event.id }}/branding/logo" alt="">{% endif %}
-  <div class="cover"></div>
-  <p class="eyebrow">Get your photos</p>
-  <h1>{{ event.name }}</h1>
-  {% if event.subtitle %}<div class="sub">{{ event.subtitle }}</div>{% endif %}
-  <div class="qr-frame"><img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code"></div>
-  <ol>
-    <li>Scan this code with your phone camera</li>
-    <li>Take a selfie -- we find every photo you're in</li>
-    <li>Your gallery updates itself as more photos arrive</li>
-  </ol>
-  {% if event.tamil_enabled %}
-  <div class="sub" style="margin-top:4mm;margin-bottom:0;text-transform:none;letter-spacing:normal">QR-ஐ ஸ்கேன் செய்து, செல்ஃபி எடுத்து உங்கள் படங்களைப் பெறுங்கள்</div>
-  {% endif %}
-  <div class="url">{{ guest_url }}</div>
-  {% if event.show_branding_footer %}<p class="made-with">Made with SnapMatch</p>{% endif %}
-  <p class="noprint"><button onclick="window.print()">Print</button></p>
-</div>
+<body style="--accent:{{ accent }};--on-accent:{{ on_accent }}">
+<div class="tools"><button type="button" onclick="window.print()">Print</button><span>A4, one page. In the print window, turn on "Print backgrounds" and turn off headers and footers.</span></div>
+<article class="poster{{ '' if event.cover_photo else ' plain' }}">
+  <header>
+    {% if event.cover_photo %}<img class="cover" src="/dashboard/events/{{ event.id }}/branding/cover" alt="">{% endif %}
+    {% if event.logo %}<img class="logo" src="/dashboard/events/{{ event.id }}/branding/logo" alt="">{% endif %}
+    <h1{% if event.name|length > 26 %} class="long"{% endif %}>{{ event.name }}</h1>
+    {% if event.subtitle %}<p>{{ event.subtitle }}</p>{% endif %}
+  </header>
+  <section>
+    <h2>Scan, take a selfie, see your photos</h2>
+    {% if event.tamil_enabled %}<p class="ta" lang="ta">ஸ்கேன் செய்யுங்கள், செல்ஃபி எடுங்கள், உங்கள் படங்களைப் பாருங்கள்</p>{% endif %}
+    <img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code">
+    <p class="how">Point your phone's camera at the code. No app needed.</p>
+    <p class="url">{{ guest_url|replace("https://", "")|replace("http://", "") }}</p>
+  </section>
+  <footer>{% if event.show_branding_footer %}Made with SnapMatch{% endif %}</footer>
+</article>
 </body>
 </html>

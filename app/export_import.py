@@ -28,12 +28,14 @@ import io
 import json
 import zipfile
 from datetime import datetime, timezone
+from typing import BinaryIO
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import storage
 from .db import Event, Face, Guest, GuestVector, Match, Photo
+from .zipstream import stream_zip
 
 FORMAT = "snapmatch-event-export"
 FORMAT_VERSION = 1
@@ -81,11 +83,13 @@ def export_event_zip(db: Session, event: Event):
             "match_threshold": event.match_threshold, "maybe_threshold": event.maybe_threshold,
             "guests_open": event.guests_open,
             "pin_enabled": event.pin_enabled, "guest_pin": event.guest_pin,
+            "guest_uploads": event.guest_uploads,
         },
         "photos": [{
             "key": p.storage_key, "original_name": p.original_name, "sha1": p.sha1, "status": p.status,
             "error": p.error, "face_count": p.face_count, "width": p.width, "height": p.height,
-            "source": p.source, "hidden": p.hidden, "seq": p.seq, "created_at": _iso(p.created_at),
+            "source": p.source, "approval": p.approval, "hidden": p.hidden,
+            "uploader_index": guest_index.get(p.uploader_guest_id), "seq": p.seq, "created_at": _iso(p.created_at),
         } for p in photos],
         "faces": [{
             "photo_index": photo_index[f.photo_id], "box": f.box,
@@ -110,51 +114,23 @@ def export_event_zip(db: Session, event: Event):
         } for m in matches if m.guest_id in guest_index and m.photo_id in photo_index],
     }
 
-    buf = io.BytesIO()
-    pos = 0
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
-        z.writestr("manifest.json", json.dumps(manifest))
-        buf.seek(pos)
-        chunk = buf.read()
-        pos = buf.tell()
-        if chunk:
-            yield chunk
-
+    def entries():
+        yield "manifest.json", json.dumps(manifest)
         for p in photos:
             for variant in PHOTO_VARIANTS:
-                path = storage.photo_path(event.id, p.storage_key, variant)
-                if not path.exists():
-                    continue
-                z.writestr(f"photos/{p.storage_key}/{variant}.jpg", path.read_bytes())
-                buf.seek(pos)
-                chunk = buf.read()
-                pos = buf.tell()
-                if chunk:
-                    yield chunk
-
+                yield f"photos/{p.storage_key}/{variant}.jpg", storage.photo_path(event.id, p.storage_key, variant)
         for name in storage.BRANDING_NAMES:
-            path = storage.branding_path(event.id, name)
-            if not path.exists():
-                continue
-            z.writestr(f"branding/{name}.jpg", path.read_bytes())
-            buf.seek(pos)
-            chunk = buf.read()
-            pos = buf.tell()
-            if chunk:
-                yield chunk
+            yield f"branding/{name}.jpg", storage.branding_path(event.id, name)
 
-    buf.seek(pos)
-    tail = buf.read()
-    if tail:
-        yield tail
+    yield from stream_zip(entries())
 
 
-def import_event_zip(db: Session, data: bytes) -> Event:
+def import_event_zip(db: Session, data: bytes | BinaryIO) -> Event:
     """Returns the newly created Event. Raises ImportError_ if `data` isn't a
     SnapMatch event export, or if its public_id/guest tokens already exist on
     this install (most likely: the same export imported twice)."""
     try:
-        zf = zipfile.ZipFile(io.BytesIO(data))
+        zf = zipfile.ZipFile(io.BytesIO(data) if isinstance(data, bytes) else data)
         manifest = json.loads(zf.read("manifest.json"))
     except (zipfile.BadZipFile, KeyError, json.JSONDecodeError) as exc:
         raise ImportError_("That file is not a SnapMatch event export.") from exc
@@ -173,6 +149,7 @@ def import_event_zip(db: Session, data: bytes) -> Event:
         guests_open=ev["guests_open"],
         # .get() with a default: older exports (before T19) never had these keys.
         pin_enabled=ev.get("pin_enabled", False), guest_pin=ev.get("guest_pin", ""),
+        guest_uploads=ev.get("guest_uploads", False),
     )
     db.add(event)
     try:
@@ -186,6 +163,7 @@ def import_event_zip(db: Session, data: bytes) -> Event:
         photo = Photo(event_id=event.id, original_name=p["original_name"], storage_key=p["key"],
                      sha1=p["sha1"], status=p["status"], error=p["error"], face_count=p["face_count"],
                      width=p["width"], height=p["height"], source=p["source"], hidden=p["hidden"],
+                     approval=p.get("approval", "approved"),
                      seq=p["seq"], created_at=_parse_iso(p["created_at"]) or _now())
         db.add(photo)
         photos.append(photo)
@@ -227,6 +205,10 @@ def import_event_zip(db: Session, data: bytes) -> Event:
     except Exception as exc:  # noqa: BLE001 -- IntegrityError on a reused guest token
         db.rollback()
         raise ImportError_("This event has already been imported on this install.") from exc
+
+    for p, photo in zip(manifest["photos"], photos):
+        if p.get("uploader_index") is not None:
+            photo.uploader_guest_id = guests[p["uploader_index"]].id
 
     for v in manifest["guest_vectors"]:
         db.add(GuestVector(guest_id=guests[v["guest_index"]].id, kind="selfie",

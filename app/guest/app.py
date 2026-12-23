@@ -2,12 +2,15 @@
 tunnel (docs/11 architecture rule 1) -- it must never serve an admin route."""
 from __future__ import annotations
 
+import functools
+import hashlib
+import hmac
 import io
 import logging
 import os
 import re
+import shutil
 import threading
-import zipfile
 from contextlib import asynccontextmanager
 
 import numpy as np
@@ -17,18 +20,22 @@ from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, Streamin
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+from starlette.formparsers import MultiPartParser
 
-from .. import links, mailer, matching, pool, seq, signing
+from .. import importing, links, mailer, matching, pool, seq, signing
 from .. import storage as storage_mod
 from ..color import accent_tokens
 from ..config import BASE_DIR, settings
-from ..db import Event, Face, Guest, GuestVector, Match, Organiser, Photo, get_db, init_db, new_token, utcnow
+from ..db import (Event, Face, Guest, GuestVector, Match, Organiser, Photo, get_db, get_setting, init_db,
+                  new_token, utcnow)
 from ..faces import from_bytes, to_bytes
 from ..i18n_loader import DEFAULT_LANGUAGE, all_strings
 from ..matching import match_guest
-from ..web import rate_limit, render
+from ..web import rate_limit, record_hit, render
+from ..zipstream import stream_zip
 
-CONSENT_VERSION = "2026-11-v1"
+CONSENT_VERSION = "2026-12-v2"  # change this whenever the wording a guest agrees to changes
 MAX_SELFIE_BYTES = 12 * 1024 * 1024
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 log = logging.getLogger("snapmatch.guest")
@@ -47,8 +54,15 @@ SELFIE_RATE_WINDOW = 600
 # docs/17 "Open risk": the PIN is only 4 digits, so attempts must be capped hard
 # enough that brute-forcing all 10,000 values is impractical -- a legitimate
 # guest mistyping it a few times never comes close to this.
-PIN_RATE_LIMIT = 10
+# Only wrong PINs count, and guests on one Wi-Fi share an address, so this leaves room for
+# a table of people mistyping it.
+PIN_RATE_LIMIT = 20
 PIN_RATE_WINDOW = 600
+
+# Starlette writes any upload above 1 MB to a temp file. A selfie must never touch the disk
+# (CLAUDE.md rule 3), so uploads up to the selfie limit stay in memory. This is the only
+# place the size can be set; it is shared with the organiser app, where it does no harm.
+MultiPartParser.spool_max_size = MAX_SELFIE_BYTES + 1024 * 1024
 
 
 @asynccontextmanager
@@ -67,8 +81,12 @@ async def guest_facing_error(request: Request, exc: HTTPException) -> Response:
     # "event closed" etc, docs/13) get a real styled page instead of raw JSON.
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": "http_error", "message": str(exc.detail)}, status_code=exc.status_code)
-    title = "Not found" if exc.status_code == 404 else "Something went wrong"
-    return render(request, "message.html", exc.status_code, title=title, body=str(exc.detail))
+    title = "Page not found" if exc.status_code == 404 else "Something went wrong"
+    detail = str(exc.detail)
+    if detail in ("Not Found", "Forbidden", "Method Not Allowed"):
+        detail = "Check the link, or scan the QR code again."
+    return render(request, "message.html", exc.status_code, title=title, body=detail,
+                  icon="alert-circle")
 
 
 def open_event(public_id: str, db: Session) -> Event:
@@ -86,7 +104,8 @@ def event_accent_style(event: Event) -> str:
 @app.get("/e/{public_id}", response_class=HTMLResponse)
 def guest_form(public_id: str, request: Request, db: Session = Depends(get_db)):
     event = open_event(public_id, db)
-    photo_count = db.scalar(select(func.count()).select_from(Photo).where(Photo.event_id == event.id)) or 0
+    photo_count = db.scalar(select(func.count()).select_from(Photo).where(
+        Photo.event_id == event.id, Photo.approval == "approved", Photo.hidden.is_(False))) or 0
     organiser = db.get(Organiser, 1)
     return render(request, "guest_form.html", event=event, photo_count=photo_count,
                  i18n=all_strings(), default_lang=DEFAULT_LANGUAGE, accent_style=event_accent_style(event),
@@ -194,33 +213,11 @@ async def api_selfie(public_id: str, request: Request, selfie: list[UploadFile] 
     motion-blurred frame then costs nothing instead of costing the guest a retake.
     No frame is ever written to disk (CLAUDE.md privacy rule 3).
     """
-    event = open_event(public_id, db)
-
-    def fail(reason: str, message: str, status: int = 400) -> JSONResponse:
-        log.info("selfie rejected for event %s: %s", event.id, reason)
-        return JSONResponse({"error": reason, "message": message}, status_code=status)
-
-    try:
-        rate_limit(request, "selfie", settings.selfie_rate_limit, SELFIE_RATE_WINDOW)
-    except HTTPException:
-        return fail("rate_limit", "Please wait a few minutes and try again.", 429)
-
-    if not event.guests_open:
-        return fail("event_closed", "The photographer has closed photo requests for this event.", 403)
-    if event.pin_enabled:
-        # Rate-limited separately from the selfie limit above (docs/17 "Open risk"):
-        # a guest mistyping the PIN should not burn through their selfie attempts,
-        # and a PIN guesser should not get free selfie attempts either.
-        try:
-            rate_limit(request, "event-pin", PIN_RATE_LIMIT, PIN_RATE_WINDOW)
-        except HTTPException:
-            return fail("rate_limit", "Please wait a few minutes and try again.", 429)
-        if pin.strip() != event.guest_pin:
-            return fail("wrong_pin", "That PIN is not right. Check your table card and try again.")
-    if consent != "on" or adult != "on":
-        return fail("consent_required", "Please tick both boxes to continue.")
-    if not selfie:
-        return fail("no_face", _FAIL_MESSAGES["no_face"])
+    # Everything that waits on the database runs on a worker thread. This function is on the
+    # event loop, and one slow query here used to pause every other guest's gallery.
+    event, problem = await run_in_threadpool(_check_selfie_request, public_id, request, consent, adult, pin, db)
+    if problem:
+        return problem
 
     good: list[np.ndarray] = []
     reasons: list[str] = []
@@ -228,7 +225,7 @@ async def api_selfie(public_id: str, request: Request, selfie: list[UploadFile] 
         data = await upload.read(MAX_SELFIE_BYTES + 1)
         if len(data) > MAX_SELFIE_BYTES:
             del data
-            return fail("too_large", "That photo is too large. Please try again.")
+            return _selfie_fail(event, "too_large", "That photo is too large. Please try again.")
         try:
             result = await pool.detect_selfie(data)  # frame stays in memory only
         except Exception:  # noqa: BLE001
@@ -245,47 +242,94 @@ async def api_selfie(public_id: str, request: Request, selfie: list[UploadFile] 
     if not good:
         # Report the most actionable reason among the frames, not just the last one.
         reason = next((r for r in _FAIL_PRIORITY if r in reasons), "no_face")
-        return fail(reason, _FAIL_MESSAGES[reason])
+        return _selfie_fail(event, reason, _FAIL_MESSAGES[reason])
 
     # The mean of the usable frames. Same idea as dlib's own num_jitters averaging,
     # one level up: several real looks at the face beat one lucky or unlucky shot.
     embedding = to_bytes(np.mean(np.stack(good), axis=0))
+    return await run_in_threadpool(_join_event, event, embedding, db)
 
-    # A guest who signs up twice must not create a second identity (part 5 below).
-    returning = _existing_guest(db, event.id, embedding)
-    if returning is not None:
-        log.info("selfie matched existing guest %s in event %s; reusing it",
-                 returning.id, event.id)
-        returning.last_seen_at = utcnow()
+
+def _selfie_fail(event: Event, reason: str, message: str, status: int = 400) -> JSONResponse:
+    log.info("selfie rejected for event %s: %s", event.id, reason)
+    return JSONResponse({"error": reason, "message": message}, status_code=status)
+
+
+def _check_selfie_request(public_id: str, request: Request, consent: str, adult: str, pin: str,
+                          db: Session) -> tuple[Event, JSONResponse | None]:
+    """Everything that can be refused before looking at the photo."""
+    event = open_event(public_id, db)
+    wait = "Please wait a few minutes and try again."
+    try:
+        rate_limit(request, "selfie", settings.selfie_rate_limit, SELFIE_RATE_WINDOW)
+    except HTTPException:
+        return event, _selfie_fail(event, "rate_limit", wait, 429)
+    if not event.guests_open:
+        return event, _selfie_fail(event, "event_closed",
+                                   "The photographer has closed photo requests for this event.", 403)
+    if event.pin_enabled:
+        # Rate-limited separately from the selfie limit above (docs/17 "Open risk"), and
+        # only wrong guesses count: counting every correct PIN too locked out the eleventh
+        # guest on the same Wi-Fi.
+        try:
+            rate_limit(request, "event-pin", PIN_RATE_LIMIT, PIN_RATE_WINDOW, count=False)
+        except HTTPException:
+            return event, _selfie_fail(event, "rate_limit", wait, 429)
+        if not hmac.compare_digest(pin.strip().encode(), event.guest_pin.encode()):
+            record_hit(request, "event-pin")
+            return event, _selfie_fail(event, "wrong_pin",
+                                       "That PIN is not right. Check your table card and try again.")
+    if consent != "on" or adult != "on":
+        return event, _selfie_fail(event, "consent_required", "Please tick both boxes to continue.")
+    return event, None
+
+
+def _join_event(event: Event, embedding: bytes, db: Session) -> JSONResponse:
+    """Find or create the guest for this face, match them, and answer the phone."""
+    # Held across the "do we know this face" check as well: two taps in a row would
+    # otherwise both find nobody and create the same person twice.
+    with matching.WRITE_LOCK:
+        guest = _existing_guest(db, event.id, embedding)
+        returning = guest is not None
+        if returning:
+            log.info("selfie matched existing guest %s in event %s; reusing it", guest.id, event.id)
+            guest.last_seen_at = utcnow()
+            found = visible_match_count(db, guest)
+        else:
+            guest = Guest(event_id=event.id, embedding=embedding, consent_text_version=CONSENT_VERSION)
+            db.add(guest)
+            db.flush()
+            # guest_vectors is the source of truth matching reads (Guest.embedding is kept
+            # only so a pre-phase-1 database still works) -- so the selfie has to land here
+            # too, before matching runs.
+            db.add(GuestVector(guest_id=guest.id, kind="selfie", vector=embedding))
+            db.flush()
+            found = match_guest(db, guest)
+            for m in db.scalars(select(Match).where(Match.guest_id == guest.id)).all():
+                m.notified = True
         db.commit()
-        return JSONResponse({"token": returning.token,
-                             "matches_count": visible_match_count(db, returning),
-                             "candidates_count": candidate_count(db, returning),
-                             "returning": True,
-                             "next_url": links.gallery_redirect(returning.token, event.public_id, db),
-                             "gallery_url": links.gallery_link(returning.token, event.public_id, db)})
+    body = {"token": guest.token, "matches_count": found,
+            # Drives the "Is this you?" step (part 4): the client only shows it when there
+            # is actually something uncertain to ask about.
+            "candidates_count": candidate_count(db, guest),
+            # next_url is where to go now (relative unless a relay is in play);
+            # gallery_url is the absolute one worth saving or sharing. They are not
+            # interchangeable -- see links.py.
+            "next_url": links.gallery_redirect(guest.token, event.public_id, db),
+            "gallery_url": links.gallery_link(guest.token, event.public_id, db)}
+    if returning:
+        body["returning"] = True
+    return JSONResponse(body)
 
-    guest = Guest(event_id=event.id, embedding=embedding, consent_text_version=CONSENT_VERSION)
-    db.add(guest)
-    db.flush()
-    # guest_vectors is the source of truth matching reads (Guest.embedding is kept
-    # only so a pre-phase-1 database still works) -- so the selfie has to land here
-    # too, before matching runs.
-    db.add(GuestVector(guest_id=guest.id, kind="selfie", vector=embedding))
-    db.flush()
-    found = match_guest(db, guest)
-    for m in db.scalars(select(Match).where(Match.guest_id == guest.id)).all():
-        m.notified = True
-    db.commit()
-    # candidates_count drives the "Is this you?" step (part 4): the client only shows
-    # it when there is actually something uncertain to ask about.
-    return JSONResponse({"token": guest.token, "matches_count": found,
-                        "candidates_count": candidate_count(db, guest),
-                        # next_url is where to go now (relative unless a relay is in
-                        # play); gallery_url is the absolute one worth saving or
-                        # sharing. They are not interchangeable -- see links.py.
-                        "next_url": links.gallery_redirect(guest.token, event.public_id, db),
-                        "gallery_url": links.gallery_link(guest.token, event.public_id, db)})
+
+def holds_match_lock(fn):
+    """For routes that change who matches what; see matching.WRITE_LOCK. FastAPI runs these
+    plain functions on worker threads, so waiting here blocks nobody else."""
+    @functools.wraps(fn)
+    def inner(*args, **kwargs):
+        with matching.WRITE_LOCK:
+            return fn(*args, **kwargs)
+    return inner
 
 
 def guest_by_token(token: str, db: Session) -> Guest:
@@ -303,6 +347,15 @@ def guest_by_header(request: Request, db: Session) -> Guest:
     if not token:
         raise HTTPException(401, "Missing guest token.")
     return guest_by_token(token, db)
+
+
+def open_gallery(request: Request, db: Session) -> Guest:
+    """guest_by_header for anything that shows photos: also refuses once the organiser's
+    "guests can view until" date has passed. Deleting your data keeps working after it."""
+    guest = guest_by_header(request, db)
+    if guest.event.gallery_closed:
+        raise HTTPException(410, "This gallery has closed.")
+    return guest
 
 
 SHOWN_TO_GUEST = (Match.band == "strong") | (Match.confirmed.is_(True))
@@ -336,7 +389,8 @@ def gallery_shell(request: Request):
 
 @app.get("/api/g/feed")
 def api_feed(request: Request, since: int = 0, db: Session = Depends(get_db)):
-    guest = guest_by_header(request, db)
+    guest = open_gallery(request, db)
+    event = guest.event
     if not guest.verified_at:
         guest.verified_at = utcnow()
         guest.last_notified_at = utcnow()
@@ -346,11 +400,21 @@ def api_feed(request: Request, since: int = 0, db: Session = Depends(get_db)):
     matches = visible_matches(db, guest)
     total = len(matches)
     max_seq = matches[-1].seq if matches else 0
-    etag = f'W/"{guest.id}-{max_seq}-{total}"'
+    pending = db.scalar(select(func.count()).select_from(Photo).where(
+        Photo.event_id == event.id, Photo.status == "pending", Photo.approval == "approved")) or 0
+    # Everything the page shows goes into the tag. It used to be only the newest photo and
+    # the count, so "photos are being processed" stayed on screen after the last one was
+    # done, and one photo swapped for another went unnoticed.
+    state = "|".join(map(str, (
+        [m.photo_id for m in matches], pending, event.status, event.name, event.accent_color,
+        event.guest_view_until, event.guest_zip_size, event.guest_uploads, event.delivery_email,
+        event.show_branding_footer, event.tamil_enabled,
+        guest.email_opt_in, signing.today_day_number(), since)))
+    etag = f'W/"{guest.id}-{hashlib.sha1(state.encode()).hexdigest()[:16]}"'
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
 
-    allow_original = guest.event.guest_zip_size == "original"
+    allow_original = event.guest_zip_size == "original"
     items = []
     for m in matches:
         if m.seq <= since:
@@ -362,8 +426,7 @@ def api_feed(request: Request, since: int = 0, db: Session = Depends(get_db)):
             "web": signing.image_url(p.id, "web", guest.id),
             "original": signing.image_url(p.id, "original", guest.id) if allow_original else None,
         })
-    pending = db.scalar(select(func.count()).select_from(Photo)
-                        .where(Photo.event_id == guest.event_id, Photo.status == "pending")) or 0
+    accent = accent_tokens(event.accent_color)
     return JSONResponse({
         "cursor": max_seq,
         "total": total,
@@ -377,13 +440,24 @@ def api_feed(request: Request, since: int = 0, db: Session = Depends(get_db)):
         "ids": [m.photo_id for m in matches],
         "items": items,
         "processing": {"pending": pending},
-        "event": {"status": guest.event.status, "guest_view_until": guest.event.guest_view_until,
-                  "name": guest.event.name, "delivery_email": guest.event.delivery_email,
-                  "email_opt_in": guest.email_opt_in, "allow_original": allow_original},
+        # "Help us find you": uncertain faces the guest has not been asked about yet.
+        "candidates": min(CANDIDATE_LIMIT, db.scalar(select(func.count()).select_from(Match).join(Photo).where(
+            Match.guest_id == guest.id, Match.band == "maybe", Match.confirmed.is_(False),
+            Match.hidden.is_(False), Photo.hidden.is_(False))) or 0),
+        # The link worth saving: through the relay when there is one, never the tunnel's
+        # own address, which stops working the next time the laptop restarts.
+        "link": links.gallery_link(guest.token, event.public_id, db),
+        "event": {"status": event.status, "guest_view_until": event.guest_view_until,
+                  "name": event.name, "delivery_email": event.delivery_email,
+                  "email_opt_in": guest.email_opt_in, "allow_original": allow_original,
+                  "public_id": event.public_id, "tamil": event.tamil_enabled,
+                  "guest_uploads": event.guest_uploads, "footer": event.show_branding_footer,
+                  "accent": accent.accent, "on_accent": accent.on_accent},
     }, headers={"ETag": etag})
 
 
 @app.post("/api/g/hide/{photo_id}")
+@holds_match_lock
 def api_hide(photo_id: int, request: Request, db: Session = Depends(get_db)):
     guest = guest_by_header(request, db)
     m = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == photo_id))
@@ -403,6 +477,7 @@ def api_hide(photo_id: int, request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/api/g/unhide/{photo_id}")
+@holds_match_lock
 def api_unhide(photo_id: int, request: Request, db: Session = Depends(get_db)):
     guest = guest_by_header(request, db)
     m = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == photo_id))
@@ -571,6 +646,7 @@ def img_face(face_id: int, g: int, d: int, s: str, db: Session = Depends(get_db)
 
 
 @app.post("/api/me/candidates/{face_id}")
+@holds_match_lock
 def api_answer_candidate(face_id: int, request: Request, answer: str = Form(...),
                          db: Session = Depends(get_db)):
     """"Me" or "Not me" on one candidate face."""
@@ -581,6 +657,13 @@ def api_answer_candidate(face_id: int, request: Request, answer: str = Form(...)
     if not face or face.event_id != guest.event_id:
         raise HTTPException(404)
     match = db.scalar(select(Match).where(Match.guest_id == guest.id, Match.photo_id == face.photo_id))
+    # The same rule img_face applies to showing the crop. Without it a guest could claim any
+    # face in the event as "Me" by counting through ids, and open that person's photos.
+    if match is None:
+        vecs = matching._guest_vectors(db, guest.event_id).get(guest.id)
+        dist = matching._face_to_guest_distance(from_bytes(face.embedding), vecs) if vecs else None
+        if dist is None or dist > guest.event.maybe_threshold:
+            raise HTTPException(404)
 
     if answer == "me":
         matching.add_guest_vector(db, guest.id, "confirmed", face.embedding, source_face_id=face.id)
@@ -630,10 +713,8 @@ def api_g_email(request: Request, email: str = Form(...), db: Session = Depends(
         raise HTTPException(400, "Please enter a valid email address.")
     guest.email = email
     guest.email_opt_in = True
-    matches_count = db.scalar(select(func.count()).select_from(Match)
-                              .where(Match.guest_id == guest.id, Match.hidden.is_(False))) or 0
     db.commit()
-    sent = mailer.send_confirm(db, guest, matches_count)
+    sent = mailer.send_confirm(db, guest, len(visible_matches(db, guest)))
     db.commit()
     return JSONResponse({"ok": True, "emailed": sent})
 
@@ -649,8 +730,17 @@ def api_g_email_opt_out(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/api/g/delete")
-def api_delete(request: Request, db: Session = Depends(get_db)):
+@holds_match_lock
+def api_delete(request: Request, uploads: str = Form("on"), db: Session = Depends(get_db)):
     guest = guest_by_header(request, db)
+    # Photos this guest added go too unless they chose to leave them for the others.
+    mine = db.scalars(select(Photo).where(Photo.uploader_guest_id == guest.id)).all()
+    for photo in mine:
+        if uploads == "on" or photo.approval != "approved":
+            storage_mod.delete_photo(photo.event_id, photo.storage_key)
+            db.delete(photo)
+        else:
+            photo.uploader_guest_id = None
     # Cascade removes every face vector (guest_vectors: selfie, confirmed and
     # negative alike), the email, matches and mail_log rows along with the row itself.
     db.delete(guest)
@@ -658,9 +748,27 @@ def api_delete(request: Request, db: Session = Depends(get_db)):
     return JSONResponse({"ok": True})
 
 
+@app.get("/api/g/zip-info")
+def api_zip_info(request: Request, db: Session = Depends(get_db)):
+    """What "Download all" would save, in real bytes: guests on mobile data decide by it."""
+    guest = open_gallery(request, db)
+    matches = visible_matches(db, guest)
+    sizes = ["web"] + (["original"] if guest.event.guest_zip_size == "original" else [])
+
+    def total(variant: str) -> int:
+        size = 0
+        for m in matches:
+            try:
+                size += storage_mod.photo_path(guest.event_id, m.photo.storage_key, variant).stat().st_size
+            except OSError:
+                pass
+        return size
+    return JSONResponse({"count": len(matches), "bytes": {v: total(v) for v in sizes}})
+
+
 @app.get("/api/g/zip")
 def api_zip(request: Request, size: str = "web", db: Session = Depends(get_db)):
-    guest = guest_by_header(request, db)
+    guest = open_gallery(request, db)
     if size not in ("web", "original"):
         raise HTTPException(400, "Invalid size.")
     if size == "original" and guest.event.guest_zip_size != "original":
@@ -676,26 +784,11 @@ def api_zip(request: Request, size: str = "web", db: Session = Depends(get_db)):
         _zip_active += 1
 
     def stream():
-        # Built incrementally into one growing buffer and flushed as each photo is
-        # added (docs/14 "Stream the zip as it is built... no temp files") -- JPEGs
-        # do not compress further, hence ZIP_STORED rather than spending CPU on DEFLATE.
         global _zip_active
-        buf = io.BytesIO()
-        pos = 0
         try:
-            with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
-                for i, key in enumerate(storage_keys, 1):
-                    path = storage_mod.photo_path(event_id, key, size)
-                    z.writestr(f"{name}-{i:04d}.jpg", path.read_bytes())
-                    buf.seek(pos)
-                    chunk = buf.read()
-                    pos = buf.tell()
-                    if chunk:
-                        yield chunk
-            buf.seek(pos)
-            tail = buf.read()
-            if tail:
-                yield tail
+            yield from stream_zip(
+                (f"{name}-{i:04d}.jpg", storage_mod.photo_path(event_id, key, size))
+                for i, key in enumerate(storage_keys, 1))
         finally:
             with _zip_lock:
                 _zip_active -= 1
@@ -719,18 +812,86 @@ def signed_image(photo_id: int, variant: str, request: Request, g: int, d: int, 
     guest = db.get(Guest, g)
     if not guest:
         raise HTTPException(404)
-    m = db.scalar(select(Match).join(Photo).where(Match.guest_id == guest.id, Match.photo_id == photo_id,
-                                                  Match.hidden.is_(False), Photo.hidden.is_(False),
-                                                  SHOWN_TO_GUEST))
-    if not m:
+    if guest.event.gallery_closed:
+        raise HTTPException(410, "This gallery has closed.")
+    photo = db.get(Photo, photo_id)
+    if not photo or photo.event_id != guest.event_id:
         raise HTTPException(404)
+    if photo.uploader_guest_id != guest.id:  # their own upload is always theirs to see
+        m = db.scalar(select(Match).join(Photo).where(Match.guest_id == guest.id, Match.photo_id == photo_id,
+                                                      Match.hidden.is_(False), Photo.hidden.is_(False),
+                                                      SHOWN_TO_GUEST))
+        if not m:
+            raise HTTPException(404)
     if variant == "original" and guest.event.guest_zip_size != "original":
         raise HTTPException(403, "Original quality is not available for this event.")
     headers = {"Cache-Control": "private, max-age=86400", "Referrer-Policy": "no-referrer"}
     if variant == "original":
         headers["Content-Disposition"] = f'attachment; filename="{photo_id}.jpg"'
-    return FileResponse(storage_mod.photo_path(m.photo.event_id, m.photo.storage_key, variant),
+    return FileResponse(storage_mod.photo_path(photo.event_id, photo.storage_key, variant),
                         media_type="image/jpeg", headers=headers)
+
+
+# ---------- G9 "Add your photos" (docs/09, docs/13) ----------
+MAX_GUEST_PHOTO_BYTES = 25 * 1024 * 1024
+UPLOAD_REFUSE_FREE_BYTES = 2 * 1024 ** 3  # the photographer's photos come first
+
+
+def _my_uploads(db: Session, guest: Guest) -> list[Photo]:
+    return db.scalars(select(Photo).where(Photo.uploader_guest_id == guest.id).order_by(Photo.id.desc())).all()
+
+
+@app.get("/api/g/uploads")
+def api_uploads(request: Request, db: Session = Depends(get_db)):
+    guest = open_gallery(request, db)
+    photos = _my_uploads(db, guest)
+    return JSONResponse({
+        "enabled": guest.event.guest_uploads and guest.event.status != "archived",
+        "left": max(0, settings.guest_upload_limit - len(photos)),
+        "items": [{"id": p.id, "approval": p.approval, "thumb": signing.image_url(p.id, "thumb", guest.id)}
+                  for p in photos],
+    })
+
+
+@app.post("/api/g/uploads")
+def api_upload(request: Request, photo: UploadFile = File(...), rights: str = Form("off"),
+               db: Session = Depends(get_db)):
+    """One photo per request, so each has its own progress and a dropped connection costs
+    one photo. Saving re-encodes it, which leaves location and camera details behind."""
+    guest = open_gallery(request, db)
+
+    def fail(code: str, message: str, status: int = 400) -> JSONResponse:
+        return JSONResponse({"error": code, "message": message}, status_code=status)
+
+    if not guest.event.guest_uploads:
+        return fail("uploads_off", "This event is not taking photos from guests.", 403)
+    if rights != "on":
+        return fail("rights", "Please tick the box first.")
+    if len(_my_uploads(db, guest)) >= settings.guest_upload_limit:
+        return fail("limit", "You have added the most photos allowed for one guest.", 403)
+    if shutil.disk_usage(settings.data_dir).free < UPLOAD_REFUSE_FREE_BYTES:
+        return fail("full", "The host cannot take more photos right now.", 507)
+    data = photo.file.read(MAX_GUEST_PHOTO_BYTES + 1)
+    if len(data) > MAX_GUEST_PHOTO_BYTES:
+        return fail("too_large", "That photo is too large.")
+    # Never the phone's own file name: it can hold a person's name or a date and place.
+    result = importing.import_photo_bytes(db, guest.event, data, "guest photo", source="guest",
+                                          approval="waiting", uploader_guest_id=guest.id)
+    if result == "invalid":
+        return fail("invalid", "That file is not a photo we can read.")
+    return JSONResponse({"result": result})
+
+
+@app.post("/api/g/uploads/{photo_id}/delete")
+def api_delete_upload(photo_id: int, request: Request, db: Session = Depends(get_db)):
+    guest = guest_by_header(request, db)
+    photo = db.get(Photo, photo_id)
+    if not photo or photo.uploader_guest_id != guest.id:
+        raise HTTPException(404, "No such photo.")
+    storage_mod.delete_photo(photo.event_id, photo.storage_key)
+    db.delete(photo)
+    db.commit()
+    return JSONResponse({"ok": True})
 
 
 @app.get("/g-asset/{public_id}/{name}")
@@ -763,8 +924,10 @@ def unsubscribe(guest_id: int, request: Request, s: str = "", db: Session = Depe
 
 
 @app.get("/privacy", response_class=HTMLResponse)
-def privacy(request: Request):
-    return render(request, "privacy.html")
+def privacy(request: Request, db: Session = Depends(get_db)):
+    organiser = db.get(Organiser, 1)
+    return render(request, "privacy.html", organiser_name=organiser.name if organiser else "",
+                  contact=get_setting(db, "privacy_contact"))
 
 
 @app.get("/healthz")

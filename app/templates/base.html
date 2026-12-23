@@ -3,52 +3,55 @@
 <html lang="en"{% if accent_style %} style="{{ accent_style }}"{% endif %}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <title>{% block title %}SnapMatch{% endblock %}</title>
-<!-- Visual upgrade Part 1.2: the two weights and the one Fraunces style every
-     page uses above the fold, preloaded so the first paint isn't blocked on
-     discovering them via the stylesheet. Tamil is not preloaded -- it only
-     loads for guests who switch language, most pages never need it. -->
+<script>try{var t=localStorage.getItem("snapmatch-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+{# Only what the first screen paints with. Tamil loads by itself when it is chosen. #}
 <link rel="preload" href="/static/fonts/inter-400-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/inter-500-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/fraunces-500-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block bodyclass %}{% endblock %}">
 {{ icon_sprite|safe }}
-<header class="top" style="display:flex;align-items:center;justify-content:space-between;padding:var(--s3) var(--s4);border-bottom:1px solid var(--border)">
-  <a href="/" style="font-family:var(--font-display);font-weight:500;font-size:1.1rem;text-decoration:none;color:var(--text)">SnapMatch</a>
-  <div style="display:flex;align-items:center;gap:var(--s3)">
+{% block header %}
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wordmark" href="/">{{ ui.mark() }}SnapMatch</a>
     {% if organiser %}
-    <nav style="display:flex;align-items:center;gap:var(--s4)">
-      <a href="/dashboard" style="text-decoration:none;color:var(--text)">Events</a>
-      <a href="/dashboard/settings" style="text-decoration:none;color:var(--text)">Settings</a>
-      <a href="/dashboard/health" style="text-decoration:none;color:var(--text)">Health</a>
-      {% if organiser.password_hash %}<form method="post" action="/logout" style="display:inline;margin:0">
-        <button type="submit" style="background:none;border:none;color:var(--text-muted);text-decoration:underline;cursor:pointer;font:inherit">Log out</button>
-      </form>{% endif %}
-      {% if launcher_active %}<form method="post" action="/dashboard/stop" style="display:inline;margin:0"
-            onsubmit="return confirm('Stop SnapMatch? Guests will not be able to reach this event until it is started again.')">
-        <button type="submit" style="background:none;border:none;color:var(--text-muted);text-decoration:underline;cursor:pointer;font:inherit">Stop SnapMatch</button>
-      </form>{% endif %}
+    {% set path = request.url.path %}
+    <nav class="topnav" aria-label="Main">
+      <a href="/dashboard"{% if path == "/dashboard" or path.startswith("/dashboard/events") %} aria-current="page"{% endif %}>Events</a>
+      <a href="/dashboard/settings"{% if path.startswith("/dashboard/settings") %} aria-current="page"{% endif %}>Settings</a>
+      <a href="/dashboard/health"{% if path == "/dashboard/health" %} aria-current="page"{% endif %}>Health</a>
     </nav>
     {% endif %}
-    <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle dark mode" aria-pressed="false">
-      {{ ui.icon("sun") }}
-    </button>
+    <div class="topbar-end">
+      <button type="button" class="btn btn-ghost btn-icon theme-toggle" data-theme-toggle aria-label="Dark mode" aria-pressed="false" title="Light or dark">
+        {{ ui.icon("moon", "icon-sun") }}{{ ui.icon("sun", "icon-moon") }}
+      </button>
+      {% if organiser and organiser.password_hash %}
+      <form method="post" action="/logout"><button type="submit" class="btn btn-ghost btn-icon" aria-label="Log out" title="Log out">{{ ui.icon("log-out") }}</button></form>
+      {% endif %}
+      {% if organiser and launcher_active %}
+      <form method="post" action="/dashboard/stop" data-confirm="Guests will not be able to see their photos until you start it again."
+            data-confirm-title="Stop SnapMatch?" data-confirm-action="Stop">
+        <button type="submit" class="btn btn-ghost">{{ ui.icon("power") }}Stop SnapMatch</button>
+      </form>
+      {% endif %}
+    </div>
   </div>
 </header>
+{% endblock %}
 <main class="{% block mainclass %}page-dashboard{% endblock %}">
 {% if error %}{{ ui.banner(error, "danger") }}{% endif %}
 {% block content %}{% endblock %}
 </main>
-<footer style="text-align:center;padding:var(--s6) var(--s4);color:var(--text-muted);font-size:var(--fs-small)">
-  <a href="/privacy" style="text-decoration:none;color:inherit">Privacy</a>
-</footer>
+{% block footer %}{% endblock %}
 {{ ui.toast_stack() }}
-<script src="/static/vendor/htmx.min.js"></script>
 <script src="/static/js/theme.js"></script>
 <script src="/static/js/ui.js"></script>
 {% block scripts %}{% endblock %}

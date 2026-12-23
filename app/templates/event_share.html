@@ -1,50 +1,52 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
-{% block title %}Share kit -- {{ event.name }}{% endblock %}
-
+{% block title %}Share kit: {{ event.name }}{% endblock %}
 {% block head %}
 <style>
-  .share-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); margin-bottom: var(--s5); }
-  .share-text-box { white-space: pre-wrap; background: var(--surface-2); border-radius: var(--r-md); padding: var(--s3); font-size: var(--fs-small); margin-bottom: var(--s2); }
+  .prints { display: grid; gap: var(--s6) var(--s5); }
+  @media (min-width: 700px) { .prints { grid-template-columns: 1fr 1fr; } }
+  .paper { display: block; position: relative; height: 340px; overflow: hidden; border-radius: var(--r-lg); background: var(--surface-2); margin-bottom: var(--s4); }
+  .paper iframe { position: absolute; top: 32px; left: 50%; width: 794px; height: 1123px; margin-left: -397px; border: 0; background: #fff; box-shadow: var(--sh-2); transform: scale(0.42); transform-origin: 50% 0; pointer-events: none; }
+  .wa { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--s3); padding: var(--s4); border-radius: 4px 16px 16px 16px; background: var(--surface-2); }
 </style>
 {% endblock %}
 
 {% block content %}
-<p><a href="/dashboard/events/{{ event.id }}" class="text-small">&larr; {{ event.name }}</a></p>
-<h1 class="h1" style="margin-bottom:var(--s5)">Share kit</h1>
+{% set base = "/dashboard/events/" ~ event.id %}
+{{ ui.event_head(event, stats, "share") }}
+{% if not stable_link %}{{ ui.banner("Do not print yet. Without the relay, the code changes every time SnapMatch starts. See Connection in Settings.", "warning") }}{% endif %}
 
-<div class="share-grid">
-  <div class="card">
-    <h2 class="h2">A4 poster</h2>
-    <p class="text-small text-muted">One QR, print ready.</p>
-    {{ ui.button("Open poster", icon_name="printer", href="/dashboard/events/" ~ event.id ~ "/poster") }}
-  </div>
-  <div class="card">
-    <h2 class="h2">A6 table cards</h2>
-    <p class="text-small text-muted">8 per A4 sheet, with cut marks.</p>
-    {{ ui.button("Open cards", icon_name="printer", href="/dashboard/events/" ~ event.id ~ "/cards") }}
-  </div>
+<div class="prints">
+  <section>
+    <a class="paper" href="{{ base }}/poster" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><iframe src="{{ base }}/poster" title="Poster" tabindex="-1" loading="lazy"></iframe></a>
+    <h2>Poster</h2>
+    <p class="text-muted text-small">A4, for the entrance and the photo booth. Without the PIN, because anyone passing can photograph it.</p>
+    {{ ui.button("Open and print", icon_name="printer", href=base ~ "/poster", new_tab=true) }}
+  </section>
+  <section>
+    <a class="paper" href="{{ base }}/cards" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"><iframe src="{{ base }}/cards" title="Table cards" tabindex="-1" loading="lazy"></iframe></a>
+    <h2>Table cards</h2>
+    <p class="text-muted text-small">Four A6 cards on each A4 sheet, with marks to cut along.{% if event.pin_enabled %} The event PIN is on them.{% endif %}</p>
+    {{ ui.button("Open and print", icon_name="printer", href=base ~ "/cards", new_tab=true) }}
+  </section>
 </div>
 
-<div class="card" style="margin-bottom:var(--s4)">
-  <h2 class="h2">WhatsApp message</h2>
-  <div class="share-text-box" id="waEn">{{ whatsapp_en }}</div>
-  <button type="button" class="btn btn-secondary" data-copy="waEn">{{ ui.icon("copy") }} Copy (English)</button>
-  {% if event.tamil_enabled %}
-  <div class="share-text-box" style="margin-top:var(--s4)" id="waTa">{{ whatsapp_ta }}</div>
-  <button type="button" class="btn btn-secondary" data-copy="waTa">{{ ui.icon("copy") }} Copy (Tamil)</button>
-  {% endif %}
-</div>
-
-<script>
-  document.querySelectorAll("[data-copy]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const text = document.getElementById(btn.getAttribute("data-copy")).textContent;
-      try {
-        await navigator.clipboard.writeText(text);
-        window.showToast && window.showToast("Copied", "success");
-      } catch (e) { /* clipboard blocked */ }
-    });
-  });
-</script>
+<section class="section" style="margin-top:var(--s7)">
+  <div class="section-intro"><h2>WhatsApp message</h2><p>For the family group, once photos have started to arrive.</p></div>
+  <div class="section-body">
+    <p class="wa" id="waEn">{{ whatsapp_en }}</p>
+    {{ ui.copy_button("waEn", "Copy message") }}
+    {% if event.tamil_enabled %}
+    <p class="wa" id="waTa" lang="ta" style="margin-top:var(--s5)">{{ whatsapp_ta }}</p>
+    {{ ui.copy_button("waTa", "Copy Tamil message") }}
+    {% endif %}
+  </div>
+</section>
+<section class="section">
+  <div class="section-intro"><h2>Just the code</h2><p>To place in your own invitation or design.</p></div>
+  <div class="section-body row" style="align-items:flex-end;gap:var(--s5)">
+    <img class="qr" src="{{ base }}/qr.png" alt="QR code for guests" style="width:160px">
+    <a class="btn btn-secondary" href="{{ base }}/qr.png" download="guest-code.png">{{ ui.icon("download") }}Save as an image</a>
+  </div>
+</section>
 {% endblock %}

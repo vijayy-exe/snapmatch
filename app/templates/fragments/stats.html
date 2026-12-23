@@ -1,30 +1,24 @@
 {% import "components/ui.html" as ui %}
+{% set searched = stats.photos - stats.pending - stats.failed %}
 <div class="stat-grid">
-  {{ ui.stat(stats.photos, "Photos added") }}
-  {{ ui.stat(stats.photos - stats.pending - stats.failed, "Processed") }}
-  {{ ui.stat(stats.faces, "Faces found") }}
-  {{ ui.stat(stats.guests, "Guests joined") }}
-  {{ ui.stat(stats.guests_with_matches, "Guests with photos") }}
-  {{ ui.stat(stats.matches, "Photos delivered") }}
+  {{ ui.stat("{:,}".format(stats.photos), "photo" if stats.photos == 1 else "photos") }}
+  {{ ui.stat("{:,}".format(stats.guests), "guest joined" if stats.guests == 1 else "guests joined") }}
+  {{ ui.stat("{:,}".format(stats.matches), "photo delivered" if stats.matches == 1 else "photos delivered") }}
+  {{ ui.stat("{:,}".format(stats.faces), "face found" if stats.faces == 1 else "faces found") }}
 </div>
 
 {% if stats.pending > 0 %}
-<div style="margin-top:var(--s4)">
-  {% set done = stats.photos - stats.pending - stats.failed %}
-  {{ ui.progress(pct=((done / stats.photos * 100) if stats.photos else 0),
-               text=(stats.rate_per_minute and "about %d photos per minute"|format(stats.rate_per_minute)
-                     or "Measuring speed...")) }}
-  <p class="text-small text-muted" style="margin-top:var(--s2)">
-    {{ stats.pending }} left
-    {%- if stats.eta_seconds is not none %}, about {{ (stats.eta_seconds / 60) | round | int }} min left{% endif %}
-  </p>
+<div style="margin-top:var(--s5)">
+  {{ ui.progress(pct=((searched / stats.photos * 100) if stats.photos else 0),
+               text="Searched %s of %s photos"|format("{:,}".format(searched), "{:,}".format(stats.photos))
+                    ~ (", about %d a minute"|format(stats.rate_per_minute) if stats.rate_per_minute else "")
+                    ~ (", %d min left"|format([1, (stats.eta_seconds / 60)|round|int]|max) if stats.eta_seconds is not none else "")) }}
 </div>
 {% endif %}
 
-{% if stats.failed %}
-<p style="margin-top:var(--s3)">{{ ui.banner(stats.failed ~ " photo" ~ ("s" if stats.failed != 1 else "") ~ " could not be processed.", "danger") }}</p>
-{% endif %}
-
-{% if zero_match_guests is defined and zero_match_guests > 0 and stats.guests > 0 %}
-<p class="text-small text-muted" style="margin-top:var(--s3)">{{ zero_match_guests }} guest{{ "s" if zero_match_guests != 1 else "" }} with no matches yet -- check photos or matching strictness.</p>
+{% if stats.failed or (zero_match_guests and stats.guests) %}
+<ul class="plain-list text-small text-muted" style="margin-top:var(--s4)">
+  {% if stats.failed %}<li><a href="/dashboard/events/{{ event.id }}/photos?filter=failed">{{ stats.failed }} photo{{ "" if stats.failed == 1 else "s" }} could not be searched</a></li>{% endif %}
+  {% if zero_match_guests and stats.guests %}<li>{{ zero_match_guests }} guest{{ " has" if zero_match_guests == 1 else "s have" }} no photos yet</li>{% endif %}
+</ul>
 {% endif %}

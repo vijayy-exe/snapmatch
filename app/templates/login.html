@@ -1,14 +1,16 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
 {% block title %}Log in{% endblock %}
-
+{% block mainclass %}page-focus login{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block head %}<style>.login { max-width: 400px; min-height: 90vh; }</style>{% endblock %}
 {% block content %}
-<div class="card" style="max-width:400px;margin:var(--s7) auto 0">
-  <h1 class="display" style="font-size:1.6rem;text-align:center">{{ studio_name or "SnapMatch" }}</h1>
-  <p class="text-small text-muted" style="text-align:center;margin-bottom:var(--s5)">Dashboard password</p>
-  <form method="post" action="/login">
-    {{ ui.text_field("password", "Password", type="password", required=true, autocomplete="current-password") }}
-    {{ ui.button("Log in", type="submit", full=true, size="lg") }}
-  </form>
-</div>
+<div style="width:44px;color:var(--accent-ink);margin-bottom:var(--s4)">{{ ui.mark() }}</div>
+<h1>{{ studio_name or "SnapMatch" }}</h1>
+<p class="lead" style="margin-bottom:var(--s6)">Enter the dashboard password to carry on.</p>
+<form method="post" action="/login">
+  {{ ui.text_field("password", "Password", type="password", required=true, autocomplete="current-password") }}
+  {{ ui.button("Log in", type="submit", full=true, size="lg") }}
+</form>
 {% endblock %}

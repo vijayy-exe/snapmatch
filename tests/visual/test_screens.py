@@ -293,10 +293,10 @@ def test_g8_settings_sheet(db, servers, browser):
     pg.goto(f"{servers['guest']}/g#g={guest.token}", wait_until="networkidle")
     pg.wait_for_selector("#galleryRoot:not([hidden])", timeout=10000)
     pg.click('[data-sheet-open="menuSheet"]')
-    pg.wait_for_timeout(150)
-    pg.click('[data-sheet-open="settingsSheet"]')
-    pg.wait_for_timeout(250)
-    _shot(pg, "G8-settings-sheet-390x844-light")
+    pg.wait_for_timeout(300)
+    _shot(pg, "G8-menu-sheet-390x844-light")
+    _check_tap_targets(pg, "G8", selector="#menuSheet button, #menuSheet .menu-item")
+    _check_common(pg, "G8", external, errors)
     pg.close()
 
 
@@ -343,4 +343,21 @@ def test_styleguide(db, servers, browser, color_scheme):
     pg.goto(f"{servers['admin']}/styleguide", wait_until="networkidle")
     _shot(pg, f"styleguide-1280x900-{color_scheme}")
     _check_common(pg, "styleguide", external, errors)
+    pg.close()
+
+
+@pytest.mark.parametrize("width,height", [(360, 780), (1280, 800)])
+@pytest.mark.parametrize("path", ["/dashboard", "/dashboard/settings", "/dashboard/health", "/dashboard/events/{id}",
+                                  "/dashboard/events/{id}/photos", "/dashboard/events/{id}/approvals",
+                                  "/dashboard/events/{id}/guests", "/dashboard/events/{id}/share",
+                                  "/dashboard/events/{id}/edit"])
+def test_every_organiser_screen_fits(db, servers, browser, path, width, height):
+    event, _guest = seed_demo_event(db, n_photos=6, n_matched=3)
+    pg, errors, external = _tracking_page(browser, width, height)
+    pg.goto(servers["admin"] + path.format(id=event.id), wait_until="load")
+    pg.wait_for_timeout(200)
+    name = path.format(id="event").strip("/").replace("/", "-")
+    _shot(pg, f"{name}-{width}")
+    _check_common(pg, path, external, errors)
+    _check_tap_targets(pg, path)
     pg.close()

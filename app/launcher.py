@@ -27,6 +27,7 @@ from . import bootpage, keepawake, lifecycle, migrate, pool, ports, tunnel, upda
 from .admin.app import app as admin_app
 from .config import settings
 from .guest.app import app as guest_app
+from .lanserver import LanListener
 from .matching import Worker
 
 log = logging.getLogger("snapmatch.launcher")
@@ -102,9 +103,12 @@ async def _serve() -> None:
     lifecycle.register_stop_handler(stop_both)
 
     log.info("step 6/6: serving guest (%s) and admin (%s)", settings.guest_port, settings.admin_port)
+    lan_task = asyncio.create_task(LanListener(guest_app).run())
     try:
         await asyncio.gather(guest_server.serve(), admin_server.serve())
     finally:
+        lan_task.cancel()
+        await asyncio.gather(lan_task, return_exceptions=True)
         lifecycle.register_stop_handler(None)
         if worker:
             worker.stop()

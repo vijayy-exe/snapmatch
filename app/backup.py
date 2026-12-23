@@ -12,13 +12,12 @@ the install, not one -- the point is "move this whole laptop's data," not
 """
 from __future__ import annotations
 
-import io
 import sqlite3
 import tempfile
-import zipfile
 from pathlib import Path
 
 from . import migrate
+from .zipstream import stream_zip
 
 
 def _backup_sqlite_bytes() -> bytes:
@@ -47,35 +46,14 @@ def _backup_sqlite_bytes() -> bytes:
 
 def backup_zip_stream(photos_dir: Path):
     """Generator yielding zip bytes chunks: the live database plus every event's
-    photo and branding files under `photos_dir`. Streaming convention matches
-    app/guest/app.py's api_zip -- one open ZipFile over a growing BytesIO,
-    flushed after each entry, ZIP_STORED since JPEGs don't compress further."""
-    db_bytes = _backup_sqlite_bytes()
-
-    buf = io.BytesIO()
-    pos = 0
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+    photo and branding files under `photos_dir`."""
+    def entries():
+        db_bytes = _backup_sqlite_bytes()
         if db_bytes:
-            z.writestr("snapmatch.db", db_bytes)
-            buf.seek(pos)
-            chunk = buf.read()
-            pos = buf.tell()
-            if chunk:
-                yield chunk
-
+            yield "snapmatch.db", db_bytes
         if photos_dir.exists():
             for path in sorted(photos_dir.rglob("*")):
-                if not path.is_file():
-                    continue
-                rel = path.relative_to(photos_dir)
-                z.writestr(f"photos/{rel.as_posix()}", path.read_bytes())
-                buf.seek(pos)
-                chunk = buf.read()
-                pos = buf.tell()
-                if chunk:
-                    yield chunk
+                if path.is_file():
+                    yield f"photos/{path.relative_to(photos_dir).as_posix()}", path
 
-    buf.seek(pos)
-    tail = buf.read()
-    if tail:
-        yield tail
+    yield from stream_zip(entries())

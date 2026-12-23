@@ -1,0 +1,53 @@
+/* Poster and table cards (O8). Millimetres and points: these are paper, not screens. */
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; background: #E9E4DC; color: #1E1B18; font-family: var(--font-ui); }
+img { display: block; }
+h1, h2, p { margin: 0; }
+h1, h2 { font-family: var(--font-display); font-weight: 500; text-wrap: balance; }
+.ta { font-family: var(--font-tamil); line-height: 1.5; }
+.tools { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 16px; font-size: 15px; color: #5A524A; }
+.tools button { min-height: 44px; padding: 0 22px; border: 0; border-radius: 10px; background: #1E1B18; color: #fff; font: 600 15px var(--font-ui); cursor: pointer; }
+
+.framed .tools { display: none; } /* the small preview on the share page */
+
+.poster { position: relative; display: flex; flex-direction: column; width: 210mm; height: 297mm; margin: 0 auto 24px; background: #FFFDFA; overflow: hidden; text-align: center; }
+.poster header { position: relative; flex: none; display: flex; flex-direction: column; justify-content: flex-end; height: 132mm; padding: 0 16mm 12mm; color: #FFFBF5; isolation: isolate; }
+.poster .cover { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; }
+.poster:not(.plain) header::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(12 9 7 / 0.8), rgb(12 9 7 / 0.2) 48%, rgb(12 9 7 / 0) 70%); }
+.poster.plain header { height: 104mm; justify-content: center; padding: 0 24mm; background: var(--accent); color: var(--on-accent); }
+.poster.plain header::before { content: ""; position: absolute; inset: 8mm; border: 0.3mm solid currentColor; outline: 0.3mm solid currentColor; outline-offset: -1.8mm; opacity: 0.5; }
+.poster .logo { position: absolute; top: 10mm; left: 10mm; height: 14mm; max-width: 50mm; padding: 2mm 3mm; object-fit: contain; background: #fff; border-radius: 2mm; }
+.poster h1 { font-size: 54pt; line-height: 1.04; font-style: italic; letter-spacing: -0.015em; }
+.poster h1.long { font-size: 40pt; }
+.poster header p { margin-top: 4mm; font-size: 14pt; }
+.poster section { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6mm 18mm 0; }
+.poster h2 { font-size: 25pt; line-height: 1.2; }
+.poster .ta { margin-top: 2.5mm; font-size: 12pt; text-wrap: balance; }
+.poster .qr { width: 78mm; height: 78mm; margin: 6mm 0 4mm; }
+.poster .how { font-size: 13pt; }
+.poster .url { margin-top: 2mm; font-size: 10pt; color: #6B635A; overflow-wrap: anywhere; }
+.poster footer { flex: none; height: 13mm; font-size: 8.5pt; color: #7A7168; }
+
+.sheet { position: relative; display: grid; grid-template: 1fr 1fr / 1fr 1fr; width: 210mm; height: 297mm; margin: 0 auto 24px; background: #FFFDFA; }
+.card { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 11mm 10mm 12mm; overflow: hidden; text-align: center; }
+.card::before { content: ""; position: absolute; inset: 6mm; border: 0.25mm solid var(--accent); opacity: 0.55; }
+.card h1 { font-size: 21pt; line-height: 1.1; font-style: italic; color: var(--accent); }
+.card h1.long { font-size: 16pt; }
+.card .sub { margin-top: 1.5mm; font-size: 9pt; color: #6B635A; }
+.card .qr { width: 58mm; height: 58mm; margin: 4mm 0 3mm; }
+.card h2 { max-width: 70mm; font-size: 13pt; line-height: 1.25; }
+.card .ta { margin-top: 1mm; font-size: 9pt; }
+.card .pin { margin-top: 3mm; font-size: 10pt; }
+.card .pin b { margin-left: 1mm; font-size: 15pt; letter-spacing: 0.12em; }
+.card .made { position: absolute; bottom: 8mm; font-size: 6.5pt; color: #7A7168; }
+.cut { position: absolute; background: #1E1B18; }
+.cut.v { left: 50%; width: 0.2mm; height: 5mm; margin-left: -0.1mm; }
+.cut.h { top: 50%; height: 0.2mm; width: 5mm; margin-top: -0.1mm; }
+.cut.top { top: 0; } .cut.bottom { bottom: 0; } .cut.left { left: 0; } .cut.right { right: 0; }
+.cut.v.mid { top: 50%; margin-top: -2.5mm; } .cut.h.mid { left: 50%; margin-left: -2.5mm; }
+
+@media print {
+  body { background: none; }
+  .tools { display: none; }
+  .poster, .sheet { margin: 0; break-after: avoid; }
+}

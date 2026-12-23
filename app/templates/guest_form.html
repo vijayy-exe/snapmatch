@@ -1,268 +1,142 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
+{% set en = i18n.en %}
+{% macro tr(key) %}<span data-i18n="{{ key }}">{{ en[key] }}</span>{% endmacro %}
 {% block title %}{{ event.name }}{% endblock %}
-{% block mainclass %}page-guest{% endblock %}
+{% block mainclass %}g1-page{% endblock %}
+{% block header %}{% endblock %}
 
 {% block head %}
-<style>
-  /* G1 hero (visual upgrade Part 2.1): cover photo full-bleed with a bottom scrim
-     so the title reads over it; no cover photo instead gets a contained accent
-     band with a fine inset frame, never a bleed (there's no photo to bleed). */
-  .g1-hero {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    padding: var(--s5) var(--s4);
-    color: #fff;
-  }
-  .g1-hero-cover {
-    height: clamp(260px, 55vh, 460px);
-    margin: calc(-1 * var(--s4)) calc(-1 * var(--s4)) var(--s5);
-    background: url('/g-asset/{{ event.public_id }}/cover') center/cover;
-  }
-  .g1-hero-cover::before { content: ""; position: absolute; inset: 0; background: var(--scrim); }
-  .g1-hero-plain {
-    min-height: 220px;
-    margin: var(--s4) 0 var(--s5);
-    border-radius: var(--r-lg);
-    border: 1px solid rgb(255 255 255 / 0.3);
-    outline: 1px solid rgb(255 255 255 / 0.3);
-    outline-offset: -5px;
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-  .g1-hero > * { position: relative; z-index: 1; }
-  .g1-hero-top { position: absolute; top: var(--s3); left: var(--s3); right: var(--s3); z-index: 1; display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s2); }
-  .guest-logo { height: 32px; max-width: 140px; object-fit: contain; display: block; border-radius: var(--r-sm); background: rgb(255 255 255 / 0.92); padding: var(--s1) var(--s2); }
-  .g1-title { font-style: italic; margin: 0; text-wrap: balance; }
-  .g1-subtitle { margin: var(--s2) 0 0; font-family: var(--font-ui); font-size: var(--fs-small); font-variant-caps: all-small-caps; letter-spacing: 0.04em; opacity: 0.92; }
-  :lang(ta) .g1-title { font-style: normal; }
-  :lang(ta) .g1-subtitle { font-variant-caps: normal; letter-spacing: normal; }
-
-  .g1-steps { display: flex; justify-content: space-between; gap: var(--s3); margin: 0 0 var(--s5); text-align: center; }
-  .guest-feature { display: flex; flex-direction: column; align-items: center; gap: var(--s2); flex: 1; font-size: var(--fs-small); color: var(--text-muted); }
-  .guest-feature .icon { color: var(--accent); }
-
-  .lang-toggle { display: flex; gap: 2px; background: rgb(0 0 0 / 0.35); backdrop-filter: blur(8px); border-radius: var(--r-full); padding: 3px; }
-  .lang-toggle button { background: none; border: none; font: inherit; font-size: var(--fs-small); color: rgb(255 255 255 / 0.85); cursor: pointer; padding: 0 14px; min-height: 44px; border-radius: var(--r-full); }
-  .lang-toggle button.active { background: #fff; color: var(--text); font-weight: 600; }
-
-  #selfieInput { position: absolute; width: 1px; height: 1px; opacity: 0; }
-
-  /* G3 Finding you (visual upgrade Part 2.3) */
-  .g3-finding { text-align: center; padding: var(--s7) 0; }
-  .g3-ring {
-    width: 112px; height: 112px; border-radius: 50%; margin: 0 auto var(--s5);
-    overflow: hidden;
-    animation: g3-pulse 1.8s var(--ease-out) infinite;
-  }
-  .g3-ring img { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--surface-2); }
-  @keyframes g3-pulse {
-    0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
-    70%  { box-shadow: 0 0 0 16px color-mix(in srgb, var(--accent) 0%, transparent); }
-    100% { box-shadow: 0 0 0 0 transparent; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .g3-ring { animation: none; box-shadow: 0 0 0 4px var(--accent); }
-  }
-  #findingText { font-size: 1.3rem; margin-bottom: var(--s5); }
-  .selfie-frame {
-    aspect-ratio: 3 / 4;
-    max-height: 60vh;
-    border-radius: var(--r-lg);
-    border: 2px dashed var(--border);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-    gap: var(--s3);
-    color: var(--text-muted);
-    overflow: hidden;
-    position: relative;
-  }
-  .selfie-frame img, .selfie-frame video { width: 100%; height: 100%; object-fit: cover; }
-  /* The live preview is mirrored so it behaves like a mirror, which is what people
-     expect of a front camera. Only the preview -- the frames sent for matching are
-     taken from the unflipped video. */
-  .selfie-frame video { transform: scaleX(-1); }
-  .selfie-frame.capturing { border-style: solid; border-color: var(--accent); }
-  .home-screen-steps { display: none; }
-  .home-screen-steps.active { display: block; }
-
-  /* G2 Selfie (visual upgrade Part 2.2, [NOW, careful]): markup/CSS/capture-UI
-     only -- app/static/js/guest-entry.js's frame count, averaging and the API
-     call are untouched; this only changes what the guest sees while taking it. */
-  .g2-stage { background: var(--ink-photo); color: #fff; margin: calc(-1 * var(--s4)); padding: var(--s4); min-height: calc(100vh - 56px); display: flex; flex-direction: column; }
-  .g2-tip { text-align: center; color: rgb(255 255 255 / 0.75); margin: 0 0 var(--s4); }
-  .g2-stage .selfie-frame { border-color: rgb(255 255 255 / 0.25); background: #000; flex: 1; }
-  .g2-stage .selfie-frame:not(.capturing) { border-style: solid; }
-
-  /* Oval face guide: a transparent "hole" cut into a dark overlay via a huge
-     box-shadow spread, rather than a CSS mask -- simpler and works everywhere. */
-  .g2-oval-mask { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-  .g2-oval-mask::before {
-    content: "";
-    width: 64%;
-    aspect-ratio: 3 / 4;
-    border-radius: 50%;
-    border: 2px solid rgb(255 255 255 / 0.85);
-    box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.6);
-  }
-
-  .g2-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
-  .g2-flash.firing { opacity: 0.85; transition: opacity 80ms var(--ease-out); }
-  @media (prefers-reduced-motion: reduce) { .g2-flash { display: none; } }
-
-  .g2-shutter-wrap { display: flex; justify-content: center; padding: var(--s5) 0 var(--s3); }
-  .g2-shutter {
-    width: 72px; height: 72px;
-    border-radius: 50%;
-    background: #fff;
-    border: 4px solid rgb(255 255 255 / 0.35);
-    padding: 0;
-    cursor: pointer;
-    position: relative;
-    transition: transform var(--dur-1) var(--ease-out);
-  }
-  .g2-shutter:active { transform: scale(0.94); }
-  .g2-shutter:disabled { opacity: 0.7; cursor: default; }
-  .g2-shutter-ring { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); transform: rotate(-90deg); pointer-events: none; }
-  .g2-shutter-ring circle {
-    fill: none;
-    stroke: var(--accent);
-    stroke-width: 4;
-    stroke-linecap: round;
-    stroke-dasharray: 226; /* 2*pi*36 */
-    stroke-dashoffset: 226;
-    transition: stroke-dashoffset var(--dur-2) linear;
-  }
-
-  .g2-confirm { display: flex; gap: var(--s3); padding-top: var(--s4); }
-  .g2-confirm #retakeBtn { flex: 1; }
-  .g2-confirm #usePhotoBtn { flex: 2; }
-  /* After capture, the frame itself becomes the circular preview guests expect
-     from a "profile photo" style confirmation -- same element, new shape. */
-  .g2-stage.confirming .selfie-frame { aspect-ratio: 1 / 1; max-width: 240px; margin: 0 auto; border-radius: 50%; flex: none; }
-
-  .g2-error { display: flex; align-items: flex-start; gap: var(--s2); margin: var(--s3) 0; padding: var(--s3) var(--s4); border-radius: var(--r-md); background: rgb(242 114 106 / 0.14); color: #fff; }
-  .g2-error .icon { color: var(--danger); flex-shrink: 0; margin-top: 2px; }
-  .g2-error .g2-error-body { flex: 1; }
-  .g2-error button { margin-top: var(--s2); background: none; border: none; color: #fff; text-decoration: underline; font: inherit; font-size: var(--fs-small); cursor: pointer; padding: 0; }
-</style>
+<link rel="preload" href="/static/fonts/fraunces-500italic-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/css/guest.css">
 {% endblock %}
 
 {% block content %}
-
-{% if not event.guests_open %}
-  {{ ui.banner(i18n[default_lang].g1_event_closed, "warning") }}
-{% else %}
-
-<div id="returningGuest" hidden>
-  <div class="card" style="text-align:center">
-    <p data-i18n="g1_returning_guest"></p>
-    <a id="returningGuestLink" class="btn btn-full" href="#" data-i18n="g1_returning_guest_open"></a>
-    <p><button type="button" id="restartBtn" class="btn-ghost btn" style="background:none;border:none;text-decoration:underline" data-i18n="g1_returning_guest_restart"></button></p>
-  </div>
-</div>
-
-<div id="stepWelcome">
-  <div class="g1-hero {{ 'g1-hero-cover' if event.cover_photo else 'g1-hero-plain' }}" role="img" aria-label="{{ event.name }}">
-    <div class="g1-hero-top">
-      {% if event.logo %}<img class="guest-logo" src="/g-asset/{{ event.public_id }}/logo" alt="{{ organiser_name }}">{% else %}<span></span>{% endif %}
+<div id="stepWelcome" class="g1">
+  <section class="g1-hero {{ 'has-cover' if event.cover_photo else 'plain' }}">
+    {% if event.cover_photo %}<img class="photo" src="/g-asset/{{ event.public_id }}/cover" alt="" fetchpriority="high">{% endif %}
+    <div class="g1-top">
+      {% if event.logo %}<img class="g1-logo" src="/g-asset/{{ event.public_id }}/logo" alt="{{ organiser_name }}">{% endif %}
       {% if event.tamil_enabled %}
-      <div class="lang-toggle">
-        <button type="button" data-lang="en" class="active">English</button>
-        <button type="button" data-lang="ta">தமிழ்</button>
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button type="button" data-lang="en" lang="en" class="active" aria-pressed="true">English</button>
+        <button type="button" data-lang="ta" lang="ta" aria-pressed="false">தமிழ்</button>
       </div>
       {% endif %}
     </div>
-    <div>
-      <div class="display g1-title">{{ event.name }}</div>
-      {% if event.subtitle %}<p class="g1-subtitle">{{ event.subtitle }}</p>{% endif %}
+    <h1 class="display g1-title">{{ event.name }}</h1>
+    {% if event.subtitle %}<p class="g1-subtitle">{{ event.subtitle }}</p>{% endif %}
+  </section>
+
+  <div class="g1-body">
+    <div id="returningGuest" class="g1-back" hidden>
+      <h2 data-i18n="g1_returning_title">{{ en.g1_returning_title }}</h2>
+      <p data-i18n="g1_returning_guest">{{ en.g1_returning_guest }}</p>
+      <a id="returningGuestLink" class="btn btn-full btn-lg" href="/g" data-i18n="g1_returning_guest_open">{{ en.g1_returning_guest_open }}</a>
+      {% if event.guests_open %}<button type="button" id="restartBtn" class="link-btn" data-i18n="g1_returning_guest_restart">{{ en.g1_returning_guest_restart }}</button>{% endif %}
     </div>
-  </div>
 
-  <div class="g1-steps">
-    <div class="guest-feature">{{ ui.icon("camera") }}<span data-i18n="g1_feature_1"></span></div>
-    <div class="guest-feature">{{ ui.icon("users") }}<span data-i18n="g1_feature_2"></span></div>
-    <div class="guest-feature">{{ ui.icon("image") }}<span data-i18n="g1_feature_3"></span></div>
-  </div>
+    <div id="joinForm">
+    {% if not event.guests_open %}
+      <div class="empty-state">
+        <div class="empty-icon">{{ ui.icon("lock", "icon-lg") }}</div>
+        <h2 class="empty-title" data-i18n="g1_closed_title">{{ en.g1_closed_title }}</h2>
+        <p data-i18n="g1_event_closed">{{ en.g1_event_closed }}</p>
+      </div>
+    {% else %}
+      {% if event.welcome_line == en.g1_welcome %}
+      <p class="g1-welcome" data-i18n="g1_welcome">{{ en.g1_welcome }}</p>
+      {% elif event.welcome_line %}
+      <p class="g1-welcome">{{ event.welcome_line }}</p>
+      {% endif %}
 
-  <div class="card text-small" data-i18n="g1_privacy_notice"></div>
-  <p class="text-small"><a href="/privacy" target="_blank" data-i18n="g1_privacy_link"></a></p>
+      <ol class="g1-steps">
+        <li>{{ ui.icon("camera") }}{{ tr("g1_feature_1") }}</li>
+        <li>{{ ui.icon("users") }}{{ tr("g1_feature_2") }}</li>
+        <li>{{ ui.icon("image") }}{{ tr("g1_feature_3") }}</li>
+      </ol>
 
-  <label class="checkbox-row">
-    <input type="checkbox" id="consentBox">
-    <span data-i18n="g1_consent_label"></span>
-  </label>
-  <label class="checkbox-row">
-    <input type="checkbox" id="adultBox">
-    <span data-i18n="g1_adult_label"></span>
-  </label>
+      <section class="g1-privacy">
+        <h2 data-i18n="g1_privacy_title">{{ en.g1_privacy_title }}</h2>
+        <ul>
+          <li data-i18n="g1_privacy_1">{{ en.g1_privacy_1 }}</li>
+          <li data-i18n="g1_privacy_2">{{ en.g1_privacy_2 }}</li>
+          <li data-i18n="g1_privacy_3">{{ en.g1_privacy_3 }}</li>
+        </ul>
+        <a href="/privacy" target="_blank" rel="noopener" data-i18n="g1_privacy_link">{{ en.g1_privacy_link }}</a>
+      </section>
 
-  {% if event.pin_enabled %}
-  <label class="field">
-    <span class="field-label" data-i18n="g1_pin_label"></span>
-    <input type="text" id="pinInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
-  </label>
-  {% endif %}
+      <div class="g1-consent">
+        <label class="checkbox-row"><input type="checkbox" id="consentBox">{{ tr("g1_consent_label") }}</label>
+        <label class="checkbox-row"><input type="checkbox" id="adultBox">{{ tr("g1_adult_label") }}</label>
+      </div>
 
-  <div class="btn-sticky-bottom">
-    <button type="button" id="startSelfieBtn" class="btn btn-full btn-lg" disabled data-i18n="g1_cta"></button>
+      {% if event.pin_enabled %}
+      <div class="field g1-pin">
+        <label for="pinInput" data-i18n="g1_pin_label">{{ en.g1_pin_label }}</label>
+        <input class="pin-input" type="text" id="pinInput" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+      </div>
+      {% endif %}
+
+      <div class="g1-cta">
+        <p class="g1-hint" id="startHint" data-i18n="{{ 'g1_hint_pin' if event.pin_enabled else 'g1_hint' }}">{{ en.g1_hint_pin if event.pin_enabled else en.g1_hint }}</p>
+        <button type="button" id="startSelfieBtn" class="btn btn-full btn-lg" disabled>{{ ui.icon("camera") }}{{ tr("g1_cta") }}</button>
+      </div>
+    {% endif %}
+    </div>
+    <footer class="site-footer"><a href="/privacy" data-i18n="privacy">{{ en.privacy }}</a>{% if event.show_branding_footer %}<span data-i18n="made_with">{{ en.made_with }}</span>{% endif %}</footer>
   </div>
 </div>
 
-<div id="stepSelfie" hidden class="g2-stage">
-  <p class="text-small g2-tip" data-i18n="g2_tip"></p>
+{% if event.guests_open %}
+<section id="stepSelfie" class="g2" aria-labelledby="g2Title" hidden>
+  <div class="g2-bar">
+    <button type="button" id="selfieBackBtn" class="viewer-nav" style="position:static;margin:0;display:grid" aria-label="{{ en.g2_back }}" data-i18n-aria="g2_back">{{ ui.icon("arrow-left", "icon-lg") }}</button>
+    <h1 id="g2Title" tabindex="-1" data-i18n="g1_cta">{{ en.g1_cta }}</h1>
+  </div>
+  <div id="selfieErrorBanner" class="g2-error" role="alert" hidden></div>
+  <p class="g2-tip" id="selfieTip" data-i18n="g2_tip">{{ en.g2_tip }}</p>
   <label class="selfie-frame" id="selfiePick">
     <input type="file" id="selfieInput" accept="image/*" capture="user">
-    <!-- Live preview, used only when getUserMedia is available (needs HTTPS, so
-         not in LAN mode). The file input above stays as the fallback for plain
-         HTTP and for a guest who refuses camera access. -->
+    {# The live preview needs HTTPS, so in Local Wi-Fi mode, or when the guest refuses the
+       camera, the phone's own camera app opens through the file input instead. #}
     <video id="selfieVideo" playsinline muted hidden></video>
-    <div id="selfieOvalMask" class="g2-oval-mask" hidden></div>
+    <div id="selfieOvalMask" class="g2-oval" hidden></div>
     <div id="selfieFlash" class="g2-flash" hidden></div>
     <img id="selfiePreviewImg" alt="" hidden>
-    <div id="selfiePlaceholder">
-      {{ ui.icon("camera", "icon-lg") }}
-      <span data-i18n="g2_tap_to_selfie"></span>
+    <div id="selfiePlaceholder" class="selfie-ask">
+      <svg class="face" viewBox="0 0 120 150" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><ellipse cx="60" cy="68" rx="46" ry="60" stroke-dasharray="5 8"/><path d="M42 60v4M78 60v4M46 92c8 8 20 8 28 0"/></svg>
+      <span class="btn btn-lg">{{ ui.icon("camera") }}{{ tr("g2_open_camera") }}</span>
     </div>
   </label>
-  <div id="selfieErrorBanner" hidden class="g2-error"></div>
   <div id="cameraActions" hidden class="g2-shutter-wrap">
-    <button type="button" id="captureBtn" class="g2-shutter" data-i18n-aria="g2_capture">
-      <svg class="g2-shutter-ring" viewBox="0 0 80 80" aria-hidden="true">
-        <circle cx="40" cy="40" r="36"></circle>
-      </svg>
+    <button type="button" id="captureBtn" class="g2-shutter" aria-label="{{ en.g2_capture }}" data-i18n-aria="g2_capture">
+      <svg class="g2-shutter-ring" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"></circle></svg>
     </button>
   </div>
   <div id="selfieActions" hidden class="g2-confirm">
-    <button type="button" id="retakeBtn" class="btn btn-ghost" data-i18n="g2_retake"></button>
-    <button type="button" id="usePhotoBtn" class="btn" data-i18n="g2_use_photo"></button>
+    <button type="button" id="retakeBtn" class="btn btn-ghost" data-i18n="g2_retake">{{ en.g2_retake }}</button>
+    <button type="button" id="usePhotoBtn" class="btn" data-i18n="g2_use_photo">{{ en.g2_use_photo }}</button>
   </div>
-</div>
+</section>
 
-<div id="stepFinding" hidden class="g3-finding">
+<section id="stepFinding" class="g2 g3 ink" hidden>
   <div class="g3-ring"><img id="findingSelfie" alt=""></div>
-  <p id="findingText" class="display"></p>
-  <div class="progress-bar indeterminate" style="max-width:280px;margin:0 auto"><div class="fill"></div></div>
-</div>
-
+  <p id="findingText" class="g3-text" role="status"></p>
+</section>
 {% endif %}
-
-{% call ui.bottom_sheet("saveLinkSheet", "") %}{% endcall %}
 {% endblock %}
+{% block footer %}{% endblock %}
 
 {% block scripts %}
 <script>
   window.SNAPMATCH_I18N = {{ i18n | tojson }};
-  window.SNAPMATCH_DEFAULT_LANG = {{ default_lang | tojson }};
   window.SNAPMATCH_EVENT = {
     publicId: {{ event.public_id | tojson }},
     photoCount: {{ photo_count | tojson }},
-    deliveryEmail: {{ event.delivery_email | tojson }}
+    tamil: {{ event.tamil_enabled | tojson }}
   };
 </script>
+<script src="/static/js/i18n.js"></script>
 <script src="/static/js/guest-entry.js"></script>
 {% endblock %}

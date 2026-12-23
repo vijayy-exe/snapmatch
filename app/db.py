@@ -89,9 +89,35 @@ class Event(Base):
     photos: Mapped[list[Photo]] = relationship(back_populates="event", cascade="all, delete-orphan")
     guests: Mapped[list[Guest]] = relationship(back_populates="event", cascade="all, delete-orphan")
 
+    # Guests may add their own photos (docs/09, docs/13 G9). Off by default: each one waits
+    # for the organiser's approval (O7) and is not even searched for faces before that.
+    guest_uploads: Mapped[bool] = mapped_column(Boolean, default=False)
+
     @property
     def expires_at(self) -> datetime:
-        return self.created_at + timedelta(days=self.retention_days)
+        """When the retention purge deletes this event.
+
+        Counted from the event itself, not from the day it was typed in. Counting from
+        ``created_at`` alone meant a wedding set up five weeks early with 30 days'
+        retention was deleted, photos and printed QR included, before it took place.
+        """
+        start = self.created_at
+        try:
+            # End of the event day, so the full number of days follows the event.
+            day_after = datetime.strptime(self.event_date, "%Y-%m-%d") + timedelta(days=1)
+            start = max(start, day_after)
+        except (TypeError, ValueError):
+            pass  # no date, or free text: the creation date is all there is
+        return start + timedelta(days=self.retention_days)
+
+    @property
+    def gallery_closed(self) -> bool:
+        """Past the "guests can view until" date (that day itself still counts)."""
+        try:
+            last = datetime.strptime(self.guest_view_until, "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            return False
+        return datetime.now().date() > last
 
 
 class Photo(Base):
@@ -107,6 +133,12 @@ class Photo(Base):
     width: Mapped[int] = mapped_column(Integer, default=0)
     height: Mapped[int] = mapped_column(Integer, default=0)
     source: Mapped[str] = mapped_column(String(20), default="photographer")  # photographer | guest | watch_folder
+    # Guest uploads only: waiting | approved | rejected is never stored (a rejected photo
+    # is deleted). Everything the organiser adds is approved from the start.
+    approval: Mapped[str] = mapped_column(String(20), default="approved", index=True)
+    # Which guest added it, so they can see and delete their own uploads. A plain id, not a
+    # foreign key: the photo may outlive the guest if they chose to leave it shared.
+    uploader_guest_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     # Organiser-side "hide" (O5 bulk actions, docs/13): hides this photo from every
     # guest entirely, distinct from a guest's own per-match "Not me" (Match.hidden).
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)

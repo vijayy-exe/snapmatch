@@ -1,42 +1,49 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
 {% block title %}Privacy notice{% endblock %}
-
-{% block head %}
-<style>
-  /* Visual upgrade Part 2.9: readable article layout, 65-character measure,
-     Fraunces headings -- styling only. The content below is unchanged and,
-     per its own first line, still a draft that needs a legal/content pass
-     separate from this visual work (it predates several v2 decisions --
-     email is optional now, not required; "photographer" is "organiser"). */
-  .privacy-article { max-width: 65ch; margin: 0 auto; padding: var(--s6) 0 var(--s7); }
-  .privacy-article h1 { font-family: var(--font-display); font-weight: 500; font-size: 2rem; margin-bottom: var(--s5); }
-  .privacy-article h2 { font-family: var(--font-display); font-weight: 500; font-size: 1.3rem; margin: var(--s6) 0 var(--s2); }
-  .privacy-article p, .privacy-article li { line-height: var(--lh-body); }
-  .privacy-article ul { padding-left: 1.2em; }
-  .privacy-article li { margin-bottom: var(--s2); }
-</style>
-{% endblock %}
-
+{% block mainclass %}article{% endblock %}
 {% block content %}
-<div class="privacy-article">
+{% set host = organiser_name or "the event's host" %}
 <h1>Privacy notice</h1>
-{{ ui.banner("Draft for the MVP. Needs legal review before public use.", "warning") }}
-<h2>What we collect</h2>
+<p class="lead">SnapMatch finds the photos you are in. This page says what that takes, who holds it, and how to have it deleted.</p>
+
+<h2>Who is responsible</h2>
+<p>{{ host|capitalize if not organiser_name else host }} runs this event's photos on their own laptop. That laptop is where your data is kept. It is not uploaded to a cloud service.</p>
+
+<h2>What we use</h2>
 <ul>
-<li><b>Your selfie</b>, only to create a face pattern (a list of 128 numbers). The selfie image is processed in memory and never saved.</li>
-<li><b>Your email</b>, to send your private gallery link and tell you about new photos.</li>
-<li><b>Your consent</b>: the time you agreed and which version of this notice you saw.</li>
+  <li><b>Your selfie</b>, only to work out a face pattern, which is a list of 128 numbers. The picture is used in memory for a moment and is never saved.</li>
+  <li><b>Your face pattern</b>, to find you in this event's photos. If you answer "Is this you?", patterns from those photos are added so that the matches improve.</li>
+  <li><b>Your agreement</b>: when you gave it, and which version of the text you saw.</li>
+  <li><b>Your email</b>, only if you choose to get emails. You can stop them at any time.</li>
+  <li><b>Photos you add</b>, if the event offers that. We remove the location and camera details first.</li>
 </ul>
-<h2>Why</h2>
-<p>Only to find you in photos from the one event you signed up for. We do not use your face for anything else, do not search other events, and do not sell or share your data.</p>
-<h2>How long</h2>
-<p>Until the event's photos are removed (the photographer sets this, 30 days by default), or until you choose "Delete my data" on your gallery page, whichever comes first.</p>
-<h2>Your rights</h2>
-<p>You can see your photos, delete your data at any time, and ask us about how your data is used. Under India's Digital Personal Data Protection Act, 2023 you may also complain to the Data Protection Board of India.</p>
+
+<h2>What we do not do</h2>
+<p>We do not use your face for anything except finding your photos from this one event. We do not search other events, sell your data, or show ads.</p>
+
+<h2>Who can see your photos</h2>
+<p>You, the host, and anyone who has your gallery link. The link works like a key, so keep it private. If it reaches the wrong person, open the menu in your gallery and choose "Get a new link".</p>
+
+<h2>How it travels</h2>
+<p>When you are not on the host's own Wi-Fi, pages and photos pass through Cloudflare, which connects your phone to the host's laptop. Cloudflare handles that traffic for us and may see your internet address.</p>
+
+<h2>How long we keep it</h2>
+<p>Until the host's deletion date for the event, or until you delete your data, whichever comes first. The host chooses the date. When it arrives, the photos and face patterns are deleted automatically.</p>
+
+<h2>Your choices</h2>
+<ul>
+  <li>Delete your data at any time: open your gallery, then the menu, then "Delete my data". It takes effect at once.</li>
+  <li>Hide a photo that is not you with "Not me".</li>
+  <li>Ask the host to take down a photo of you, or ask what they hold about you.</li>
+  <li>If you are in India and are not satisfied with the answer, you may complain to the Data Protection Board of India.</li>
+</ul>
+
 <h2>Children</h2>
-<p>Guests must be 18 or older to sign up.</p>
+<p>You must be 18 or older to take a selfie here.</p>
+
 <h2>Contact</h2>
-<p>privacy@example.com (placeholder)</p>
-</div>
+{% if contact %}<p>{{ organiser_name ~ ": " if organiser_name }}{{ contact }}</p>
+{% else %}<p>Please speak to the host of the event.</p>{% endif %}
 {% endblock %}
+{% block footer %}{% endblock %}

@@ -1,35 +1,47 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
-{% block title %}Guests -- {{ event.name }}{% endblock %}
+{% block title %}Guests: {{ event.name }}{% endblock %}
 
 {% block content %}
-<p><a href="/dashboard/events/{{ event.id }}" class="text-small">&larr; {{ event.name }}</a></p>
-<h1 class="h1" style="margin-bottom:var(--s2)">Guests</h1>
-{% if zero_match %}
-<p class="text-small text-muted" style="margin-bottom:var(--s4)">{{ zero_match }} guest{{ "s" if zero_match != 1 else "" }} with zero matches -- worth checking the photos or the matching strictness if that number seems high.</p>
-{% endif %}
+{{ ui.event_head(event, stats, "guests") }}
+{% if links_reset is not none %}{{ ui.banner(links_reset ~ " gallery links were replaced. Guests get back in by scanning the code and taking a selfie.", "success") }}{% endif %}
 
 {% if guests %}
+{% if zero_match %}
+<p class="lead">{{ zero_match }} guest{{ "s" if zero_match != 1 else "" }} with zero matches. That is normal while photos are still arriving. If it stays high, look at "Matching" in the event settings.</p>
+{% endif %}
 <div class="table-wrap">
 <table class="data-table">
-  <tr><th>Joined</th><th class="num">Photos matched</th><th>Last seen</th><th>Email given</th><th></th></tr>
+  <thead><tr><th>Joined</th><th class="num">Photos</th><th>Last looked</th><th>Email</th><th><span class="visually-hidden">Delete</span></th></tr></thead>
+  <tbody>
   {% for g in guests %}
   <tr>
-    <td>{{ g.created_at.strftime("%d %b %H:%M") }}</td>
+    <td>{{ g.created_at|nice_time }}</td>
     <td class="num">{{ match_counts.get(g.id, 0) }}</td>
-    <td>{{ g.last_seen_at.strftime("%d %b %H:%M") if g.last_seen_at else "Not yet" }}</td>
+    <td>{{ g.last_seen_at|nice_time if g.last_seen_at else "Not yet" }}</td>
     <td>{{ "Yes" if g.email else "No" }}</td>
     <td>
-      <form method="post" action="/dashboard/events/{{ event.id }}/guests/{{ g.id }}/delete"
-           onsubmit="return confirm('Delete this guest\'s data? This cannot be undone.')">
-        <button type="submit" class="btn btn-ghost" style="padding:var(--s1) var(--s2);color:var(--danger)">{{ ui.icon("trash-2") }}</button>
+      <form method="post" action="/dashboard/events/{{ event.id }}/guests/{{ g.id }}/delete" data-confirm="Their face pattern, email and gallery link are deleted. The photos stay."
+            data-confirm-title="Delete this guest's data?" data-confirm-action="Delete">
+        <button type="submit" class="btn btn-ghost btn-icon" aria-label="Delete the guest who joined {{ g.created_at|nice_time }}">{{ ui.icon("trash-2") }}</button>
       </form>
     </td>
   </tr>
   {% endfor %}
+  </tbody>
 </table>
 </div>
+
+<section class="section" style="margin-top:var(--s7)">
+  <div class="section-intro"><h2>Links in the wrong hands</h2><p>Anyone with a gallery link can see that guest's photos. This replaces every link at once.</p></div>
+  <div class="section-body">
+    <form method="post" action="/dashboard/events/{{ event.id }}/guests/reset-links" data-confirm="All {{ guests|length }} gallery links stop working now. Each guest has to scan the code and take a selfie again."
+          data-confirm-title="Replace every link?" data-confirm-action="Replace all links">
+      {{ ui.button("Replace all links", variant="quiet-danger", icon_name="refresh", type="submit") }}
+    </form>
+  </div>
+</section>
 {% else %}
-{{ ui.empty_state("No guests yet", "Put the QR where people will see it.", icon_name="users") }}
+{{ ui.empty_state("No guests yet", "Put the code where people wait or sit: the entrance, the tables, the photo booth.", icon_name="users", action_label="Open the share kit", action_href="/dashboard/events/" ~ event.id ~ "/share") }}
 {% endif %}
 {% endblock %}

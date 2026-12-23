@@ -85,6 +85,7 @@ def backup_database(reason: str) -> Path | None:
 def _alembic_config() -> Config:
     config = Config(str(REPO_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(REPO_ROOT / "migrations"))
+    config.attributes["configure_logging"] = False
     return config
 
 
@@ -95,6 +96,57 @@ def upgrade_to_head() -> None:
     from alembic import command
 
     command.upgrade(_alembic_config(), "head")
+
+
+def _tables_and_revision(path: Path) -> tuple[set[str], str | None]:
+    connection = sqlite3.connect(str(path))
+    try:
+        tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        revision = None
+        if "alembic_version" in tables:
+            row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
+            revision = row[0] if row else None
+        return tables, revision
+    finally:
+        connection.close()
+
+
+def ensure_schema() -> Path | None:
+    """Bring the database up to date for ``python -m app.run``. Returns the backup made
+    first, or None when nothing had to change.
+
+    Running from source is how the wedding runs, and until now it only *reported* a
+    missing column and refused to start, asking for Alembic commands at a terminal. A
+    code update shortly before an event must not be able to leave the app unable to open.
+    """
+    from alembic import command
+    from alembic.script import ScriptDirectory
+
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    path = sqlite_path()
+    config = _alembic_config()
+    head = ScriptDirectory.from_config(config).get_current_head()
+    if path is None or not path.exists():
+        db.init_db()
+        command.stamp(config, "head")
+        return None
+    tables, revision = _tables_and_revision(path)
+    if revision == head:
+        db.init_db()
+        return None
+    if revision is None and "events" in tables:
+        # Made by an earlier `python -m app.run`, which created tables without recording
+        # a version. Its shape says which version it is.
+        missing = db.schema_drift()
+        if not missing:
+            db.init_db()
+            command.stamp(config, "head")
+            return None
+        if set(missing) <= {"events.guest_uploads", "photos.approval", "photos.uploader_guest_id"}:
+            command.stamp(config, "cdb7c88d0e10")
+        else:
+            db.init_db()  # raises with the by-hand instructions
+    return migrate_with_backup()
 
 
 def migrate_with_backup() -> Path | None:

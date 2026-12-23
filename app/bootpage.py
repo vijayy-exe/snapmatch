@@ -37,24 +37,26 @@ _label = "Starting..."
 _PAGE = """<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <meta http-equiv="refresh" content="1">
 <title>Starting SnapMatch</title>
 <style>
-  body {{ font-family: -apple-system, "Segoe UI", sans-serif; background: #faf8f5;
-         color: #2a2622; display: flex; align-items: center; justify-content: center;
-         height: 100vh; margin: 0; }}
-  .card {{ text-align: center; max-width: 420px; padding: 2rem; }}
-  h1 {{ font-size: 1.25rem; margin-bottom: 1.5rem; }}
-  .bar {{ background: #e6e1d8; border-radius: 999px; height: 8px; overflow: hidden; margin-bottom: 1rem; }}
-  .fill {{ background: #b5652e; height: 100%; width: {pct}%; transition: width 0.3s; }}
-  .step {{ color: #6b6258; font-size: 0.95rem; }}
+  body {{ display: grid; place-items: center; min-height: 100vh; margin: 0; background: #FAF8F4; color: #1E1B18;
+         font: 16px/1.5 -apple-system, "Segoe UI", sans-serif; }}
+  main {{ width: min(400px, 86vw); }}
+  h1 {{ margin: 0 0 28px; font: 500 34px/1.15 Georgia, "Times New Roman", serif; letter-spacing: -0.01em; }}
+  .bar {{ height: 4px; border-radius: 4px; background: rgb(122 78 45 / 0.18); overflow: hidden; }}
+  .fill {{ width: {pct}%; height: 100%; border-radius: 4px; background: #7A4E2D; }}
+  p {{ display: flex; justify-content: space-between; margin: 14px 0 0; color: #6B635A; font-size: 15px; }}
+  @media (prefers-color-scheme: dark) {{ body {{ background: #12110F; color: #F4F0EA; }} .fill {{ background: #D9B08C; }} p {{ color: #B0A89E; }} }}
 </style>
 </head><body>
-<div class="card">
-  <h1>Starting SnapMatch&hellip;</h1>
+<main>
+  <h1>Starting SnapMatch</h1>
   <div class="bar"><div class="fill"></div></div>
-  <div class="step">Step {step} of {total}: {label}</div>
-</div>
+  <p><span>{label}</span><span>Step {step} of {total}</span></p>
+</main>
 </body></html>
 """
 

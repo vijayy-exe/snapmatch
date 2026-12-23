@@ -17,8 +17,10 @@ config = context.config
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+# Skipped when the app itself runs the upgrade (app/migrate.py): fileConfig switches off
+# every logger that already exists, which would silence the app for the rest of the run.
+if config.config_file_name is not None and config.attributes.get("configure_logging", True):
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # The app's own settings (SNAP_DATABASE_URL / SNAP_DATA_DIR) decide the database, not a
 # fixed value in alembic.ini -- so migrations always run against whatever database the

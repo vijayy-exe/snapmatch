@@ -1,2 +1,8 @@
 {% extends "base.html" %}
-{% block content %}<div class="card narrow center"><h1>{{ title }}</h1><p>{{ body }}</p></div>{% endblock %}
+{% import "components/ui.html" as ui %}
+{% block title %}{{ title }}{% endblock %}
+{% block mainclass %}page-focus{% endblock %}
+{% block content %}
+{{ ui.empty_state(title, body, icon_name=icon or "check-circle", action_label=action_label or "", action_href=action_href or "") }}
+{% endblock %}
+{% block footer %}{% endblock %}

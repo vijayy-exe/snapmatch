@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "components/ui.html" as ui %}
+{% block title %}From guests: {{ event.name }}{% endblock %}
+{% block content %}
+{{ ui.event_head(event, stats, "approvals") }}
+
+{% if photos %}
+<div class="page-head">
+  <div>
+    <h2>{{ stats.waiting }} photo{{ "" if stats.waiting == 1 else "s" }} waiting for you</h2>
+    <p class="lead">Approved photos are searched for faces and go to the people in them. Rejected ones are deleted.</p>
+  </div>
+  <button type="button" class="btn btn-secondary" id="selectAll">{{ ui.icon("check") }}Select all{% if stats.waiting > photos|length %} {{ photos|length }}{% endif %}</button>
+</div>
+
+<form id="bulkForm" method="post" action="/dashboard/events/{{ event.id }}/approvals">
+  <input type="hidden" name="action" id="bulkAction">
+  <input type="hidden" name="ids" id="bulkIds">
+  <div class="bulk-bar" id="bulkBar" hidden>
+    <span id="bulkCount"></span>
+    <button type="button" class="btn btn-quiet-danger" data-action="reject">Reject</button>
+    <button type="button" class="btn" data-action="approve">Approve</button>
+  </div>
+  <div class="photo-grid">
+    {% for p in photos %}
+    <div class="photo-tile-wrap">
+      <label class="pick"><input type="checkbox" class="photo-select" value="{{ p.id }}" aria-label="Select photo {{ loop.index }}"></label>
+      <a href="/dashboard/photos/{{ p.id }}/web" target="_blank" rel="noopener"><img loading="lazy" src="/dashboard/photos/{{ p.id }}/thumb" alt="Photo {{ loop.index }}"></a>
+    </div>
+    {% endfor %}
+  </div>
+</form>
+{% else %}
+{{ ui.empty_state("Nothing waiting", "Photos that guests add appear here first. Nobody else sees them until you approve them."
+   if event.guest_uploads else "Guests cannot add photos to this event yet. You can turn that on in the event settings.",
+   icon_name="image", action_label="" if event.guest_uploads else "Open event settings",
+   action_href="/dashboard/events/" ~ event.id ~ "/edit#guests") }}
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/js/admin-photos.js"></script>{% endblock %}
