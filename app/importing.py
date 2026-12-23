@@ -9,6 +9,8 @@ photos take, every guest signing up waited, then failed with "database is locked
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -61,6 +63,19 @@ def forget_seen(event_id: int) -> None:
         del _seen[key]
 
 
+# Stop importing while less than this is free (24 Dec 2026): a full disk can corrupt the
+# database and stops guests' selfies. Files not read yet are picked up on a later run.
+IMPORT_MIN_FREE_BYTES = int(float(os.environ.get("SNAP_IMPORT_MIN_FREE_GB", "5")) * 1024 ** 3)
+
+
+def disk_has_room() -> bool:
+    from .config import settings
+    try:
+        return shutil.disk_usage(settings.data_dir).free >= IMPORT_MIN_FREE_BYTES
+    except OSError:
+        return True
+
+
 def import_from_folder(db: Session, event: Event, folder: str, source: str = "photographer",
                        *, skip_seen: bool = False,
                        progress: Callable[[int, int, dict], None] | None = None) -> dict:
@@ -76,6 +91,9 @@ def import_from_folder(db: Session, event: Event, folder: str, source: str = "ph
         return {"error": "not_a_folder", **counts}
     paths = find_images(root)
     for done, path in enumerate(paths, 1):
+        if not disk_has_room():
+            log.warning("import paused for event %s: disk nearly full", event.id)
+            return {"error": "disk_full", **counts}
         key = (event.id, str(path))
         try:
             stat = path.stat()

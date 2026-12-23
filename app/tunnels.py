@@ -367,7 +367,31 @@ class Tunnels:
         tmp.write_text(json.dumps(data))
         os.replace(tmp, path)
 
+    def stop_leftovers(self) -> int:
+        """cloudflared from a tunnels process that was killed outright keeps running (its own
+        session) and holds its metrics port. Stop only ours: matched by our exact ports."""
+        stopped = 0
+        for slot in self.slots.values():
+            pattern = f"cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:{slot.metrics_port} "
+            try:
+                out = subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True, timeout=5).stdout
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            for pid in (int(x) for x in out.split() if x.strip().isdigit()):
+                if pid == os.getpid():
+                    continue
+                log.warning("stopping leftover cloudflared pid %s on port %s", pid, slot.metrics_port)
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                    stopped += 1
+                except ProcessLookupError:
+                    pass
+        if stopped:
+            time.sleep(2)
+        return stopped
+
     def run(self) -> None:
+        self.stop_leftovers()
         if cloudflared_path() is None:
             raise SystemExit("cloudflared not found -- run scripts/fetch_cloudflared.py")
         config = Path.home() / ".cloudflared" / "config.yaml"
@@ -403,7 +427,10 @@ class ExternalTunnelView:
 
     @property
     def status(self) -> str:
-        state = self._data().get("state")
+        d = self._data()
+        state = d.get("state")
+        if state == "online" and time.time() - (d.get("last_public_ok") or 0) > self.FRESH_SECONDS:
+            return "offline"  # never stay green on an old result
         return {"online": "online", "starting": "starting"}.get(state, "offline")
 
     @property
@@ -417,7 +444,13 @@ class ExternalTunnelView:
 
     @property
     def words(self) -> str:
-        return self._data().get("words", "The tunnels are not running.")
+        d = self._data()
+        if not d:
+            return "The tunnels are not running. Run scripts/live/start.sh."
+        last = d.get("last_public_ok")
+        if d.get("state") == "online" and last and time.time() - last > self.FRESH_SECONDS:
+            return f"The last check that reached this laptop was {int(time.time() - last)} s ago."
+        return d.get("words", "")
 
     @property
     def relay_registered(self) -> bool:

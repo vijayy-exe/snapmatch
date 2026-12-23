@@ -324,6 +324,15 @@ def link_health(db: Session) -> dict:
     manager = tunnel.get_active_manager()
     if not manager:
         return {"state": "local", "label": "Local only", "url": None}
+    words = getattr(manager, "words", None)
+    if words is not None:
+        # Live install (app.tunnels): "online" only right after a check through public DNS
+        # and Cloudflare reached this laptop; otherwise say why, in plain words.
+        if manager.status == "online":
+            return {"state": "online", "label": "Ready to scan", "url": manager.current_url, "help": words}
+        state = "starting" if manager.status == "starting" else "offline"
+        return {"state": state, "label": "Starting" if state == "starting" else "Not ready", "url": None,
+                "help": words}
     if manager.status == "online":
         return {"state": "online", "label": "Online", "url": manager.current_url}
     if manager.status == "starting":
@@ -657,7 +666,9 @@ def _import_result(request: Request) -> dict | None:
     """Parse the import outcome out of the query string, or None if this is a plain view."""
     q = request.query_params
     if "error" in q:
-        reasons = {"not_a_folder": "That folder does not exist, or is not a folder."}
+        reasons = {"not_a_folder": "That folder does not exist, or is not a folder.",
+                   "disk_full": "The import stopped because the disk is nearly full. Free some space, "
+                                "then import the same folder again: photos already in are skipped."}
         return {"kind": "danger", "text": reasons.get(q["error"], "The import stopped. Try again.")}
     if "saved" not in q:
         return None

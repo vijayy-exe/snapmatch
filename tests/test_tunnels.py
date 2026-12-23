@@ -168,7 +168,8 @@ def test_external_view_reports_stale_status_as_offline(monkeypatch, tmp_path):
     view = tunnels.ExternalTunnelView()
     assert view.status == "offline"
     (tunnels.run_dir() / "tunnels.json").write_text(json.dumps(
-        {"state": "online", "updated": time.time(), "main_url": "https://x.trycloudflare.com", "relay_last_ok": 1}))
+        {"state": "online", "updated": time.time(), "last_public_ok": time.time(),
+         "main_url": "https://x.trycloudflare.com", "relay_last_ok": 1}))
     assert view.status == "online" and view.current_url == "https://x.trycloudflare.com"
     (tunnels.run_dir() / "tunnels.json").write_text(json.dumps(
         {"state": "online", "updated": time.time() - 120, "main_url": "https://x.trycloudflare.com"}))
@@ -176,3 +177,56 @@ def test_external_view_reports_stale_status_as_offline(monkeypatch, tmp_path):
     assert "not reported" in view.last_error
     view.register_events()
     assert (tunnels.run_dir() / "tunnels.kick").exists()
+
+
+def test_leftover_cloudflared_on_our_ports_is_stopped(monkeypatch, tmp_path):
+    """A fake 'cloudflared' process with our exact command line is stopped; others are not."""
+    import subprocess
+    import sys
+    monkeypatch.setattr(tunnels.settings, "data_dir", tmp_path)
+    monkeypatch.setattr(tunnels.settings, "tunnel_metrics_port", 29871)
+    fake = tmp_path / "cloudflared"
+    fake.write_text("#!/bin/sh\nsleep 60\n")
+    fake.chmod(0o755)
+    ours = subprocess.Popen([str(fake), "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:29871", "--url", "x"])
+    other = subprocess.Popen([str(fake), "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:29999", "--url", "x"])
+    try:
+        time.sleep(0.3)
+        t = tunnels.Tunnels(guest_port=1)
+        assert t.stop_leftovers() == 1
+        assert ours.wait(5) is not None
+        assert other.poll() is None
+    finally:
+        for p in (ours, other):
+            if p.poll() is None:
+                p.kill()
+
+
+def test_external_view_is_not_green_on_an_old_public_check(monkeypatch, tmp_path):
+    monkeypatch.setattr(tunnels.settings, "data_dir", tmp_path)
+    view = tunnels.ExternalTunnelView()
+    (tunnels.run_dir() / "tunnels.json").write_text(json.dumps(
+        {"state": "online", "updated": time.time(), "last_public_ok": time.time() - 300,
+         "main_url": "https://x.trycloudflare.com", "words": "Guests can reach this laptop."}))
+    assert view.status == "offline"
+    assert "300 s ago" in view.words or "s ago" in view.words
+
+
+def test_dashboard_says_ready_to_scan_only_when_fresh(monkeypatch, tmp_path, admin_client):
+    from app import tunnel as tunnel_mod
+    import importlib
+    admin_mod = importlib.import_module("app.admin.app")
+    monkeypatch.setattr(tunnels.settings, "data_dir", tmp_path)
+    view = tunnels.ExternalTunnelView()
+    monkeypatch.setattr(tunnel_mod, "_active_manager", view)
+    from app.db import SessionLocal
+    (tunnels.run_dir() / "tunnels.json").write_text(json.dumps(
+        {"state": "online", "updated": time.time(), "last_public_ok": time.time(),
+         "main_url": "https://x.trycloudflare.com", "words": "Guests can reach this laptop."}))
+    with SessionLocal() as db:
+        assert admin_mod.link_health(db)["label"] == "Ready to scan"
+    (tunnels.run_dir() / "tunnels.json").write_text(json.dumps(
+        {"state": "internet_down", "updated": time.time(), "words": "The internet is down on this laptop."}))
+    with SessionLocal() as db:
+        h = admin_mod.link_health(db)
+    assert h["label"] == "Not ready" and "internet is down" in h["help"]

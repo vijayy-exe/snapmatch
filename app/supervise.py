@@ -5,8 +5,8 @@
 What launchd alone does not do (added 24 Dec 2026 for the wedding):
 - one copy only: an flock on <data_dir>/run/<name>.lock. The kernel drops it when this
   process dies, however it dies, so a crash never blocks the next start.
-- growing delays between restarts (5 s doubling to 5 min), reset once the child has run
-  for 10 minutes, so a broken build cannot restart in a tight loop.
+- growing delays between restarts (2 s doubling to 5 min) while the child keeps dying
+  within 30 s of starting, so a broken build cannot restart in a tight loop.
 - a hung child (process alive, --health URL not answering for HANG_SECONDS) is killed
   and restarted.
 - logs go to ~/Library/Logs/SnapMatch/<name>.log, rotated at 10 MB, 5 old files kept,
@@ -30,9 +30,12 @@ import urllib.request
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-BACKOFF_START = 5.0
+BACKOFF_START = 2.0
 BACKOFF_MAX = 300.0
-HEALTHY_RUN_RESETS_BACKOFF = 600.0
+# A child that ran this long was not crash looping: the next restart is quick again.
+# (Was 600 s: measured 24 Dec, five kills 40 s apart gave 5, 10, 20... s waits, and
+# guests waited longer every time.)
+HEALTHY_RUN_RESETS_BACKOFF = 30.0
 HEALTH_INTERVAL = 10.0
 HANG_SECONDS = 90.0
 STARTUP_GRACE = 120.0  # migrations, model loading
@@ -242,6 +245,8 @@ class Supervisor:
                 break
             self.restarts += 1
             backoff = BACKOFF_START if self.restarts == 1 else next_backoff(backoff, ran)
+            if ran >= HEALTHY_RUN_RESETS_BACKOFF:
+                backoff = BACKOFF_START
             self.write_state("waiting", restart_in=backoff)
             self.note(f"restarting in {backoff:.0f} s (restart {self.restarts})")
             self.stopping.wait(backoff)

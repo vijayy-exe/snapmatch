@@ -57,7 +57,7 @@
     {% if network_mode == "lan" %}{{ ui.banner("Add the Wi-Fi name and password in Settings, so guests can join it by scanning too.", "warning") }}{% endif %}
     <img class="qr" src="{{ base }}/qr.png" alt="QR code for guests">
     {% endif %}
-    <p class="text-small" style="margin:var(--s4) 0 var(--s3)">{{ ui.status_dot(link.state, {"online": "Working from anywhere", "starting": "Connecting, ready in about 5 minutes", "offline": "Not reachable right now", "local": "Works on this Wi-Fi only"}[link.state]) }}</p>
+    <p class="text-small" style="margin:var(--s4) 0 var(--s3)">{{ ui.status_dot(link.state, {"online": "Ready to scan", "starting": "Connecting, ready in about 5 minutes", "offline": "Not reachable right now", "local": "Works on this Wi-Fi only"}[link.state]) }}</p>{% if link.help and link.state != "online" %}<span class="text-small text-muted" style="display:block">{{ link.help }}</span>{% endif %}
     <div class="copy-line"><code id="guestUrl">{{ guest_url }}</code><button type="button" class="btn btn-ghost btn-icon" data-copy="guestUrl" aria-label="Copy the guest link" title="Copy">{{ ui.icon("copy") }}</button></div>
     <div class="stack" style="gap:var(--s2);margin-top:var(--s4)">
       {{ ui.button("Print the poster and cards", icon_name="printer", href=base ~ "/share", full=true) }}

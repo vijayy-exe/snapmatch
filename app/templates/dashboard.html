@@ -18,7 +18,7 @@
 <div class="page-head">
   <div>
     <h1>Your events</h1>
-    <p class="lead">{{ ui.status_dot(health.link.state, {"online": "Guests can reach this laptop", "starting": "Connecting, guests can join in about 5 minutes", "offline": "Guests cannot reach this laptop", "local": "Only this Wi-Fi can reach this laptop"}[health.link.state]) }}
+    <p class="lead">{{ ui.status_dot(health.link.state, {"online": "Ready to scan", "starting": "Connecting, guests can join in about 5 minutes", "offline": "Guests cannot reach this laptop", "local": "Only this Wi-Fi can reach this laptop"}[health.link.state]) }}{% if health.link.help and health.link.state != "online" %}<span class="text-small text-muted" style="display:block">{{ health.link.help }}</span>{% endif %}
       {%- if queue_length %}, {{ "{:,}".format(queue_length) }} photo{{ "" if queue_length == 1 else "s" }} still to search{% endif %}</p>
   </div>
   {% if events %}<button type="button" class="btn" data-sheet-open="newEvent">{{ ui.icon("plus") }}New event</button>{% endif %}
