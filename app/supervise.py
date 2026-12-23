@@ -21,6 +21,7 @@ import argparse
 import fcntl
 import json
 import os
+import resource
 import signal
 import subprocess
 import sys
@@ -256,6 +257,24 @@ class Supervisor:
         return 0
 
 
+WANT_OPEN_FILES = 8192
+
+
+def raise_open_files_limit(want: int = WANT_OPEN_FILES) -> int:
+    """launchd starts jobs with a soft limit of 256 open files. Every guest connection,
+    photo being sent and database file counts, so a crowd of phones would hit it
+    ("Too many open files"). Children inherit what is set here."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    target = want if hard == resource.RLIM_INFINITY else min(want, hard)
+    if soft < target:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+        except (ValueError, OSError):
+            return soft
+        return target
+    return soft
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--" not in argv:
@@ -274,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         # Exit 0 so launchd's KeepAlive (SuccessfulExit=false) does not keep retrying.
         return 0
     sup = Supervisor(args.name, cmd, args.health)
+    sup.note(f"open files limit: {raise_open_files_limit()}")
 
     def _term(signum, frame):  # noqa: ANN001, ARG001
         sup.note(f"signal {signum}: stopping")

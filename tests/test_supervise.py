@@ -111,3 +111,22 @@ def test_log_rotates_at_the_size_cap(sup_env, monkeypatch):
     files = sorted((sup_env / "logs").glob("rot.log*"))
     assert len(files) == supervise.LOG_BACKUPS + 1
     assert all(f.stat().st_size <= 2100 for f in files)
+
+
+def test_open_files_limit_is_raised_for_children():
+    import resource
+    import subprocess
+    import sys
+
+    from app.supervise import raise_open_files_limit
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))  # what launchd gives
+        got = raise_open_files_limit(4096)
+        assert got >= min(4096, hard if hard != resource.RLIM_INFINITY else 4096)
+        child = subprocess.run([sys.executable, "-c", "import resource;print(resource.getrlimit(resource.RLIMIT_NOFILE)[0])"],
+                               capture_output=True, text=True).stdout.strip()
+        assert int(child) == got
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
