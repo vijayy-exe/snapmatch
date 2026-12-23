@@ -15,6 +15,9 @@ Also: `start.sh` (starts it, never a second copy), `stop.sh`, `backup.sh`, same 
 4. Backups run by themselves every 6 hours (03:30, 09:30, 15:30, 21:30) and are checked;
    `backup.sh` makes one now. Copy `~/SnapMatchBackups` to a USB drive the night before.
 
+5. The week before: System Settings, General, Software Update, Automatic updates: turn off
+   "Install macOS updates", so the Mac does not restart itself on the day.
+
 ## At the venue
 1. Charger in, **lid open** all day (closing the lid sleeps any Mac).
 2. Mac on the internet (venue Wi-Fi, or your phone's hotspot).
