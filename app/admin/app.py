@@ -276,7 +276,8 @@ def readiness(db: Session, event: Event, stats: dict) -> list[dict]:
         ("Add a privacy contact", "Privacy contact is filled in", bool(get_setting(db, "privacy_contact")),
          "Guests need someone to ask about their data. Add an email or phone number.", "/dashboard/settings#privacy"),
         ("Get this laptop online", "Guests can reach this laptop", link["state"] == "online" or (lan and bool(link["url"])),
-         "The internet link is not up yet. Check the connection.", "/dashboard/health"),
+         "A new internet address takes about 5 minutes to work. Leave SnapMatch running: a restart starts the wait again."
+         if link["state"] == "starting" else "The internet link is not up. Check the connection.", "/dashboard/health"),
         ("Set up the permanent address", "The printed code keeps working after a restart", lan or bool(settings.relay_url),
          "Without the relay the address changes each time SnapMatch starts.", "/dashboard/settings#connection"),
         ("Free up disk space", "Enough disk space", free_gb is None or free_gb >= 20,
@@ -326,7 +327,7 @@ def link_health(db: Session) -> dict:
     if manager.status == "online":
         return {"state": "online", "label": "Online", "url": manager.current_url}
     if manager.status == "starting":
-        return {"state": "starting", "label": "Starting", "url": None}
+        return {"state": "starting", "label": "Starting", "url": manager.current_url}
     return {"state": "offline", "label": "Offline", "url": None}
 
 

@@ -211,3 +211,51 @@ def test_register_with_relay_is_a_noop_with_no_relay_configured(db):
 
     assert manager.relay_registered is False
     assert manager.relay_last_error is None
+
+
+# -- "Online" has to mean that a phone gets through --
+
+def _watch(monkeypatch, answers):
+    """Run the manager's watch loop against a fake cloudflared; returns the status after each check."""
+    seen = []
+    manager = tunnel.TunnelManager()
+
+    class Proc:
+        stdout = iter(["INF |  https://abc-def.trycloudflare.com  |\n"])
+        terminated = False
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.terminated = True
+
+    proc = Proc()
+    monkeypatch.setattr(tunnel.subprocess, "Popen", lambda *a, **k: proc)
+    monkeypatch.setattr(tunnel, "cloudflared_path", lambda: "cloudflared")
+    monkeypatch.setattr(manager, "_register_with_relay", lambda: None)
+    monkeypatch.setattr(manager, "_healthy", lambda: True)
+    left = iter(answers)
+    monkeypatch.setattr(tunnel, "answers_in_public", lambda url: next(left))
+
+    def wait(_seconds):
+        seen.append(manager.status)
+        if len(seen) == len(answers) + 1:
+            manager._stop_event.set()
+    monkeypatch.setattr(manager._stop_event, "wait", wait)
+    manager._start_cloudflared_and_watch()
+    return seen, proc
+
+
+def test_not_online_until_the_public_address_answers(monkeypatch):
+    seen, proc = _watch(monkeypatch, [False, False, True])
+    # Asked no further once it has answered, and never restarted for being slow.
+    assert seen == ["starting", "starting", "online", "online"]
+    assert not proc.terminated
+
+
+def test_answers_in_public_is_false_without_a_network(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise OSError("no network")
+    monkeypatch.setattr(tunnel.socket, "create_connection", refuse)
+    assert tunnel.answers_in_public("https://abc.trycloudflare.com") is False

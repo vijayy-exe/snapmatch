@@ -29,6 +29,11 @@ down, because its script was added with innerHTML. Fixed in `relay/src/worker.js
 deployed**: the live relay still has the old page. The relay's own tests (`npm test` in
 `relay/`) were not run, vitest is not installed here. The page was checked in a browser.
 
+"Online" was too early (found 23 Dec 2026, live): the dashboard said Online as soon as
+cloudflared was connected, but the new address only began to answer 3 min 50 s after the
+start (one timed run on Vijay's Mac, ACT fibre; an earlier run took between 2 and 4
+minutes). `tunnel.answers_in_public` now has to succeed first.
+
 Still needs people
 - T10 and T27: the family accuracy test. All thresholds are still defaults, not measured ones.
 - T11: rehearsal at the venue, with real phones, including once in Wi-Fi mode.

@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import platform
 import re
 import secrets
+import socket
 import ssl
 import subprocess
 import threading
@@ -60,6 +62,27 @@ STARTUP_GRACE_SECONDS = 45
 # code -- found live while testing the relay against a real deployment, every
 # register call 403'd until this was added.
 USER_AGENT = "SnapMatch-relay-client/1.0"
+
+
+def answers_in_public(url: str) -> bool:
+    """Would a phone get through to us at this address yet?
+
+    cloudflared reports itself connected within a second, but Cloudflare took close to four
+    minutes to start serving a new address when measured on 23 Dec 2026, and every scan fails
+    until then. This asks Cloudflare's own servers, naming our address in the TLS handshake,
+    so it does not depend on this computer's name lookups (see TunnelManager._healthy)."""
+    host = url.removeprefix("https://")
+    try:
+        with socket.create_connection(("trycloudflare.com", 443), timeout=HEALTH_CHECK_TIMEOUT) as raw:
+            conn = http.client.HTTPConnection(host, timeout=HEALTH_CHECK_TIMEOUT)
+            conn.sock = _ssl_context().wrap_socket(raw, server_hostname=host)
+            try:
+                conn.request("GET", "/healthz", headers={"User-Agent": USER_AGENT})
+                return conn.getresponse().status == 200
+            finally:
+                conn.close()
+    except (OSError, http.client.HTTPException):
+        return False
 
 
 _active_manager: "TunnelManager | None" = None
@@ -221,6 +244,7 @@ class TunnelManager:
         self._register_with_relay()
         started_at = time.monotonic()
         consecutive_failures = 0
+        reachable = False
         while not self._stop_event.is_set():
             returncode = self._proc.poll()
             if returncode is not None:
@@ -228,7 +252,10 @@ class TunnelManager:
                 log.warning(self.last_error)
                 return
             if self._healthy():
-                self.status = "online"
+                # Only ever delays "online". It never restarts the tunnel: a restart means yet
+                # another new address and the same wait again.
+                reachable = reachable or answers_in_public(self.current_url)
+                self.status = "online" if reachable else "starting"
                 consecutive_failures = 0
             elif time.monotonic() - started_at < STARTUP_GRACE_SECONDS:
                 pass  # still within the window where a fresh subdomain may not resolve yet

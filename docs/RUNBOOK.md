@@ -35,7 +35,10 @@ laptop (you, or the cousin at the help table), not just for Claude Code.
 4. Open `http://127.0.0.1:8001` (the admin URL it printed) in a browser.
 5. Check the header's link-health dot on the Events page:
    - **Online** (green): guests can reach you over the internet. Good to go.
-   - **Starting** (yellow): wait up to 30 seconds, it should go green.
+   - **Starting** (yellow): a new internet address takes about 4 to 5 minutes
+     to work. Every scan fails until then. Leave SnapMatch running: a restart
+     makes a new address and the wait begins again. So start it at least 15
+     minutes before the first guest.
    - **Offline** (red) or stuck on **Starting**: see "Tunnel fails" below.
    - **Local only** (grey): you are in LAN mode on purpose, or the tunnel
      isn't running -- see "Venue has no internet" below if that's not what
@@ -67,9 +70,9 @@ laptop (you, or the cousin at the help table), not just for Claude Code.
 
 The dashboard's link-health dot will go **Offline** or stay **Starting**.
 
-1. Wait 60 seconds -- the tunnel manager restarts itself automatically on 3
-   failed health checks and should recover without you doing anything.
-2. If it's still not Online after 2 minutes: stop the app (Ctrl+C in the
+1. Wait 10 minutes and change nothing. SnapMatch restarts the tunnel by itself
+   if it breaks, and a new address then needs 4 to 5 minutes.
+2. If it's still not Online after that: stop the app (Ctrl+C in the
    terminal) and start it again (`python -m app.run`). This gets a fresh
    tunnel.
 3. If a relay is deployed (see `relay/README.md`), the same QR keeps working
@@ -77,7 +80,10 @@ The dashboard's link-health dot will go **Offline** or stay **Starting**.
    deployed, the QR itself changes** -- reprint it from
    `/dashboard/events/<id>/qr.png` or show guests the link directly from the
    dashboard.
-4. Still broken after a restart: switch to LAN mode (below) as a fallback so
+4. Some networks block the tunnel (port 7844). One other Wi-Fi was seen doing
+   this on 23 Dec 2026. Connect the laptop to a phone hotspot instead, and
+   check the venue's Wi-Fi beforehand.
+5. Still broken after a restart: switch to LAN mode (below) as a fallback so
    guests on venue Wi-Fi keep working while you debug the internet side.
 
 ## If the laptop restarts or crashes

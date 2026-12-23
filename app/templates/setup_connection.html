@@ -3,14 +3,14 @@
 {% block title %}Connection check{% endblock %}
 {% block mainclass %}page-focus{% endblock %}
 {% block footer %}{% endblock %}
-{% block head %}{% if link.state == "starting" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block head %}{% if link.state == "starting" %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
 {{ ui.stepper(steps, 3) }}
 <h1>{{ {"online": "Guests can reach you", "starting": "Connecting", "local": "Ready on this Wi-Fi", "offline": "No internet right now"}[link.state] }}</h1>
 {% if link.state == "online" %}
 <p class="lead">Your codes work from anywhere, over mobile data.</p>
 {% elif link.state == "starting" %}
-<p class="lead">This usually takes a few seconds. The page updates by itself.</p>
+<p class="lead">This can take about 5 minutes. You can carry on in the meantime.</p>
 {{ ui.progress(indeterminate=true) }}
 {% elif link.state == "local" %}
 <p class="lead">Guests have to be on the same Wi-Fi as this laptop. You can change that in Settings.</p>
