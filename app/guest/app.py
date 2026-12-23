@@ -75,6 +75,22 @@ app = FastAPI(title="SnapMatch guest", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 
 
+@app.middleware("http")
+async def private_by_default(request: Request, call_next):
+    """Nothing a guest sees may be kept by Cloudflare or a shared cache (24 Dec 2026: guest
+    pages and the gallery API had no Cache-Control at all). Responses that set their own
+    (signed photos: private) keep it; static files may be cached for an hour."""
+    response = await call_next(request)
+    if "cache-control" not in response.headers:
+        if request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "public, max-age=3600"
+        else:
+            response.headers["Cache-Control"] = "no-store"
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+    return response
+
+
 @app.exception_handler(HTTPException)
 async def guest_facing_error(request: Request, exc: HTTPException) -> Response:
     # API calls still get a plain JSON error; guest pages (G1 "event not found"/

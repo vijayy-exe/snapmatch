@@ -220,8 +220,11 @@ class TunnelManager:
                 if m and not self.current_url:
                     self.current_url = m.group(0)
                     url_found.set()
+                    log.warning("tunnel: new address %s", self.current_url)
                 stripped = line.rstrip()
-                if stripped and "INF |" not in stripped:
+                # cloudflared writes "... INF ..." for its info lines (the old filter looked
+                # for "INF |", which never matched, so every banner line flooded the log).
+                if stripped and " INF " not in stripped:
                     # cloudflared's own banner/connectivity-table lines are noise;
                     # everything else (its real errors) was being silently
                     # swallowed before this -- found live 3 Dec debugging

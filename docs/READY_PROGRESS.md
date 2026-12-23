@@ -49,5 +49,16 @@ questions. After a compaction or new session: reread the brief and this file fir
   as WARNING and the tunnel URL line is hidden. Step 2.
 - Guest page `/e/<id>` has no Cache-Control header. Step 7.
 
+## Step 2 so far (commits f399977, 41bec8c)
+- `app/tunnels.py` (own launchd job "tunnels"): two quick tunnels, spare kept warm, relay knows both.
+- Relay v2 (spare, /api/where, no-store, old-iOS fix): committed, **not deployed yet** (waiting for
+  the step 1 outside run, whose checker reads the old page).
+- Test copy: `bench/testcopy.py up|down` (~/SnapMatchTest, ports 8100/8101, local relay 8787).
+- App restart with the OLD supervisor backoff: 13.6, 19.2, 27.5, 45.7, 89.2 s (backoff bug, fixed in
+  41bec8c). Re-measure with the fix. Tunnel kill runs: in progress.
+- One command: `scripts/live/start.sh|status.sh|stop.sh|backup.sh` (written, not yet run live).
+
 ## Current step / next action
-Step 1: 20 outside rounds running (`evidence/step1/outside-20.txt`). Then "Ready to scan".
+1. Finish step 1 outside run (13/20 passing at 02:57). 2. Deploy relay v2 (rollback: `npx wrangler
+rollback fe667990-6661-4611-acc6-869fbfadab97`). 3. Re-measure app restarts. 4. Switch live to app +
+tunnels jobs, run 20 outside rounds again, then "Ready to scan".
