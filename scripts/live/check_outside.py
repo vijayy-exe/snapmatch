@@ -37,8 +37,13 @@ class CheckerLimited(Exception):
 def _api(path: str) -> dict:
     req = urllib.request.Request(API + path, headers={"Accept": "application/json",
                                                        "User-Agent": "SnapMatchCheck/1.0"})
-    with urllib.request.urlopen(req, timeout=20, context=check_public._ctx()) as r:
-        return json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=20, context=check_public._ctx()) as r:
+            return json.loads(r.read())
+    except (OSError, ValueError) as e:
+        # This Mac could not talk to check-host itself (24 Dec 2026: its API timed out while a
+        # load test filled the connection). That says nothing about SnapMatch: not counted.
+        raise CheckerLimited(f"checker unreachable: {type(e).__name__}: {e}") from e
 
 
 def outside_status(url: str) -> dict:
