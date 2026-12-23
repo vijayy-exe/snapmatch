@@ -96,6 +96,8 @@ def main() -> None:
     args.add_argument("--photos", type=Path)
     args.add_argument("--only", default="", help="comma separated starts of screen names")
     args.add_argument("--sharp", action="store_true", help="twice the pixels, for showing to people")
+    args.add_argument("--engine", default="chromium", choices=("chromium", "webkit", "firefox"),
+                      help="browser engine: webkit is Safari on iPhone, chromium is Chrome on Android")
     opts = args.parse_args()
     only = tuple(s for s in opts.only.split(",") if s)
 
@@ -119,11 +121,16 @@ def main() -> None:
     from playwright.sync_api import sync_playwright
 
     admin, guest = f"http://127.0.0.1:{admin_port}", f"http://127.0.0.1:{guest_port}"
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = OUT_DIR if opts.engine == "chromium" else OUT_DIR / opts.engine
+    out_dir.mkdir(parents=True, exist_ok=True)
     problems: list[str] = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        if opts.engine == "chromium":
+            browser = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        else:
+            browser = getattr(p, opts.engine).launch()
+        mobile_ok = opts.engine != "firefox"  # Firefox has no is_mobile emulation
 
         def shot(name, url, act=None, widths=(390, 1280), schemes=("light", "dark"), full=True, lang="en", asked=True):
             if only and not name.startswith(only):
@@ -132,7 +139,7 @@ def main() -> None:
                 for scheme in schemes:
                     label = f"{name}-{width}-{scheme}"
                     ctx = browser.new_context(viewport={"width": width, "height": 844 if width < 700 else 860}, color_scheme=scheme,
-                                              has_touch=width < 700, is_mobile=width < 700,
+                                              has_touch=width < 700, **({"is_mobile": width < 700} if mobile_ok else {}),
                                               device_scale_factor=2 if opts.sharp else 1)
                     page = ctx.new_page()
                     page.set_default_timeout(5000)
@@ -147,7 +154,7 @@ def main() -> None:
                         if act:
                             act(page)
                             page.wait_for_timeout(600)
-                        page.screenshot(path=str(OUT_DIR / f"{label}.png"), full_page=full)
+                        page.screenshot(path=str(out_dir / f"{label}.png"), full_page=full)
                         wide = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                         if wide > 1:
                             problems.append(f"{label}: {wide}px too wide")
@@ -209,7 +216,7 @@ def main() -> None:
         shot("styleguide", f"{admin}/styleguide")
         browser.close()
 
-    print(f"Screenshots are in {OUT_DIR}")
+    print(f"Screenshots are in {out_dir}")
     print("\n".join(problems) if problems else "No page errors and nothing too wide.")
     shutil.rmtree(data_dir, ignore_errors=True)
     sys.stdout.flush()

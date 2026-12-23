@@ -202,3 +202,21 @@ def test_phone_without_abortsignal_timeout_still_gets_through(relay_url):
             page.wait_for_url(f"{FAKE_TARGET}/e/{PUBLIC_ID}*", timeout=15000)
         finally:
             browser.close()
+
+
+def test_wifi_hint_appears_when_the_phone_keeps_failing(relay_url):
+    """The relay has the laptop's address but this phone cannot reach it twice in a row
+    (a venue Wi-Fi blocking tunnels looks exactly like this): say to try mobile data."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 375, "height": 740})
+            _fake_laptop(page, {"up": False})
+            page.goto(f"{relay_url}/e/{PUBLIC_ID}")
+            page.wait_for_selector("#wifiHint", state="attached", timeout=15000)
+            assert page.locator("#wifiHint").is_hidden()  # first failure: no hint yet
+            page.wait_for_selector("#wifiHint:not([hidden])", timeout=30000)  # after the reload
+            assert "mobile data" in page.inner_text("#wifiHint")
+        finally:
+            browser.close()

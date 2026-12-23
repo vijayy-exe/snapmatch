@@ -72,7 +72,7 @@
   "g5_empty_title": "No photos of you yet",
   "g5_empty_body": "New photos are still being added, and yours will appear here by themselves. Keep your link and look again later.",
   "g5_processing_backlog": "{count} photos have just been added. Yours will appear over the next few minutes.",
-  "g5_offline": "We can't reach the photos right now. They are safe, and we keep trying.",
+  "g5_offline": "We can't reach the photos right now. They are safe, and we keep trying. On Wi-Fi? Try mobile data.",
   "g5_gone": "This link no longer works. Scan the event QR to start again.",
   "g5_tab_mine": "Added by me",
   "g5_add": "Add photos",

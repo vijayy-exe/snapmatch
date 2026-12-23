@@ -12,11 +12,13 @@ questions. After a compaction or new session: reread the brief and this file fir
   updated only by `scripts/live/deploy.sh`. Outside Documents because a launchd job was denied
   reading `~/Documents` (`head: ... Operation not permitted`, 24 Dec 02:30).
 - **Live data**: `~/Library/Application Support/SnapMatch` (snapmatch.db, photos/ 3.9 GB).
-- Ports: guest 127.0.0.1:8000, admin 127.0.0.1:8001, cloudflared metrics 127.0.0.1:20241.
+- Ports: guest 127.0.0.1:8000, admin 127.0.0.1:8001, cloudflared metrics 127.0.0.1:20241 (main) and 20242 (spare).
 - Relay: `https://snapmatch-relay.vijay-snapmatch.workers.dev`, KV `29e00dad...`. Redirects
   guests to the tunnel (does not proxy).
 - Logs: `~/Library/Logs/SnapMatch/app.log` (rotated 10 MB x 5).
-- launchd job: `com.snapmatch.app` -> `app.supervise` -> `app.run` -> cloudflared.
+- launchd jobs (since 24 Dec 03:25): `com.snapmatch.app` -> `app.supervise` -> `app.run`, and
+  `com.snapmatch.tunnels` -> `app.supervise` -> `app.tunnels` -> two cloudflared (main + spare).
+- One command (run from the live copy): `~/SnapMatchLive/current/scripts/live/status.sh` (also start/stop/backup).
 - Events: 1 dummy (live), 2 hi (draft), 3 vijay (live), 4 **Vijay** (live, 486 photos) = the event
   to scan, 5 "Check (test only)" (live, sign-up closed) = test event for outside checks; its id
   is in `evidence/step1/test_event_id.txt`.
@@ -43,22 +45,38 @@ questions. After a compaction or new session: reread the brief and this file fir
 ## Open questions (answered with the recommended option, per Vijay)
 - Outside route: check-host.net (free, no account; reports are public, so only the test event).
 
+## Fixed along the way
+- Stopping the app left its cloudflared running: supervisor and tunnels now kill leftovers.
+- cloudflared log filter never matched: fixed, the address is logged.
+- Guest pages and gallery API had no Cache-Control: now no-store (099f95e).
+
+## Step 1 result
+- Outside, old setup: 20 of 20 rounds passed from India, Singapore and Germany, 02:45-03:04
+  (`evidence/step1/outside-20.txt`). From this Mac, real event: 20/20 (`real-event-20.txt`).
+
+## Step 2 result (commits f399977, 41bec8c, 279b7a1)
+- Tunnel failure (kill the main cloudflared), 5 runs on the test copy: guests back via the spare in
+  10.0, 10.5, 9.3, 9.2, 9.4 s; new spare ready in about 60-70 s. Target 30 s: met.
+  `evidence/step2/restart_gap_tunnel.log`
+- App restart (kill -9 the app), 5 runs, same address each time: 10.8, 6.7, 9.0, 8.9, 6.3 s
+  (before the backoff fix: 13.6 ... 89.2 s). Target 60 s: met. `evidence/step2/restart_gap_app_after_fix.jsonl`
+- Relay v2 deployed 24 Dec 03:21: version `8fc259f7-1145-4436-844a-15acb8887f53`. Rollback:
+  `cd relay && npx wrangler rollback fe667990-6661-4611-acc6-869fbfadab97`. 3/3 outside rounds after.
+- Live switched to app + tunnels jobs at 03:25 (the first `launchctl bootstrap` failed with I/O
+  error 5 because the old job was still stopping; the app was reloaded by hand about a minute
+  later; the install script now waits and retries). Status: READY TO SCAN, all checks passed,
+  disk 19 GB is a warning (`evidence/step2/status-after-switch.txt`).
+- Free limits and tunnel options: `docs/20-tunnel-options.md` (keep quick tunnels + spare).
+
+## Step 4 so far (commits 5685bf2, 2c65003)
+- Oldest supported: iOS 15.4, Chrome 111 (Android 8+). Older browsers get a readable message.
+- color-mix fallbacks (fields lost their borders on older phones) with a test for every rule.
+- iPhone HEIC photos could not be read at all: now converted with macOS sips. Sideways and huge photos tested.
+- gallery.js left unread error replies open (no-store); fixed, matters for the 200-request tunnel limit.
+
 ## Found, to fix later
-- Stopping the app left its cloudflared running (orphan pid 65592 on 24 Dec). Step 3.
-- cloudflared's own lines are filtered with `"INF |"`, which never matches, so they flood the log
-  as WARNING and the tunnel URL line is hidden. Step 2.
-- Guest page `/e/<id>` has no Cache-Control header. Step 7.
-
-## Step 2 so far (commits f399977, 41bec8c)
-- `app/tunnels.py` (own launchd job "tunnels"): two quick tunnels, spare kept warm, relay knows both.
-- Relay v2 (spare, /api/where, no-store, old-iOS fix): committed, **not deployed yet** (waiting for
-  the step 1 outside run, whose checker reads the old page).
-- Test copy: `bench/testcopy.py up|down` (~/SnapMatchTest, ports 8100/8101, local relay 8787).
-- App restart with the OLD supervisor backoff: 13.6, 19.2, 27.5, 45.7, 89.2 s (backoff bug, fixed in
-  41bec8c). Re-measure with the fix. Tunnel kill runs: in progress.
-- One command: `scripts/live/start.sh|status.sh|stop.sh|backup.sh` (written, not yet run live).
-
+- Disk: 19 GB free. 3,000 wedding photos need about 26 GB with backups. Vijay must free space.
 ## Current step / next action
-1. Finish step 1 outside run (13/20 passing at 02:57). 2. Deploy relay v2 (rollback: `npx wrangler
-rollback fe667990-6661-4611-acc6-869fbfadab97`). 3. Re-measure app restarts. 4. Switch live to app +
-tunnels jobs, run 20 outside rounds again, then "Ready to scan".
+1. Finish the 20 outside rounds on the new live setup (`evidence/step2/outside-20-after-switch.txt`).
+2. Deploy 2c65003 to live (HEIC) with one app restart, re-check status, send "Ready to scan".
+3. Step 3 crash matrix on the test copy, then steps 4-8.

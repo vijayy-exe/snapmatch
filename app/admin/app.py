@@ -26,7 +26,7 @@ from ..auth import check_password, current_organiser, get_organiser, hash_passwo
 from ..color import accent_tokens
 from ..config import BASE_DIR, settings
 from ..db import (Event, Face, Guest, GuestVector, Match, Organiser, Photo, get_db, get_setting, init_db, new_token,
-                  set_setting)
+                  set_setting, utcnow)
 from ..matching import WRITE_LOCK, rematch_event
 from ..web import rate_limit, render
 
@@ -270,6 +270,7 @@ def readiness(db: Session, event: Event, stats: dict) -> list[dict]:
         battery = psutil.sensors_battery()
     except (AttributeError, OSError, RuntimeError):
         pass
+    keep_days = (event.expires_at - utcnow()).days
     items = [
         ("Set the event date", "Event date is set", bool(event.event_date),
          "Photos are deleted a set number of days after this date.", edit),
@@ -282,6 +283,9 @@ def readiness(db: Session, event: Event, stats: dict) -> list[dict]:
          "Without the relay the address changes each time SnapMatch starts.", "/dashboard/settings#connection"),
         ("Free up disk space", "Enough disk space", free_gb is None or free_gb >= 20,
          f"Only {free_gb:.0f} GB is free. Clear at least 20 GB." if free_gb is not None else "", "/dashboard/health"),
+        ("Keep the photos long enough", "Photos are kept past the event", keep_days >= 14,
+         f"This event's keep-until date is {event.expires_at:%-d %b %Y}, {max(0, keep_days)} days away. "
+         "Nothing is deleted by itself, but raise 'Keep photos for' so the date is after the event.", edit),
         ("Try it with a photo", "At least one photo is in and searched", stats["photos"] - stats["pending"] - stats["failed"] > 0,
          "Add a test photo and take a selfie yourself to try the whole path.", f"/dashboard/events/{event.id}/photos"),
     ]

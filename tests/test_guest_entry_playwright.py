@@ -249,3 +249,22 @@ def test_g1_tamil_toggle_renders_real_tamil_text(db, live_guest_server, page):
     body_text = page.inner_text("body")
     assert "செல்ஃபி எடுங்கள்" in body_text
     assert "Take a selfie" not in body_text  # toggle actually switched, not just appended
+
+
+def test_g2_camera_refused_falls_back_to_the_phones_camera_app(db, live_guest_server, page):
+    """A guest who presses "Don't allow" (getUserMedia rejects) can still tap the frame:
+    the file input opens the phone's own camera (capture="user"), and that selfie works."""
+    url = _event_url(db, live_guest_server)
+    page.add_init_script("""
+      if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia =
+        () => Promise.reject(new DOMException("denied", "NotAllowedError"));
+    """)
+    page.goto(url, wait_until="networkidle")
+    _accept_consent_and_start(page)
+    assert page.locator("#selfieVideo").is_hidden()
+    assert page.get_attribute("#selfieInput", "capture") == "user"
+    with page.expect_file_chooser(timeout=5000) as chooser:
+        page.click("#selfiePick")
+    chooser.value.set_files(files=[{"name": "s.jpg", "mimeType": "image/jpeg",
+                                    "buffer": (FIXTURES / "obama.jpg").read_bytes()}])
+    page.wait_for_selector("#selfieActions:not([hidden])")

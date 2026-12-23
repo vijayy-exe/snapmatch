@@ -161,14 +161,19 @@ ${script}
 const OFFLINE_BODY = `<main>
   <h1>Back in a moment</h1>
   <p>The laptop with the photos is offline right now. Your photos are safe, and this page keeps trying.</p>
+  <p id="wifiHint" hidden>On Wi-Fi? Some Wi-Fi networks block this page. Turn Wi-Fi off and try again with mobile data.</p>
   <div class="line"></div>
 </main>`;
 
 // Tries again after 10 s, then 20, then every 30 s. The count lives in sessionStorage, not
 // the address: the address fragment carries the guest's #g= token and must stay exactly as is.
-const RETRY_SCRIPT = `function snapRetry() {
+const RETRY_SCRIPT = `function snapRetry(wifiHint) {
     var n = 2;
     try { n = parseInt(sessionStorage.getItem("snap-retry") || "0", 10) || 0; sessionStorage.setItem("snap-retry", String(n + 1)); } catch (e) {}
+    // The relay knows the laptop's address but this phone could not reach it, more than once:
+    // often a venue Wi-Fi that blocks tunnels. Mobile data then works.
+    var hint = wifiHint && n >= 1 && document.getElementById("wifiHint");
+    if (hint) hint.hidden = false;
     setTimeout(function () { location.reload(); }, Math.min(30000, 10000 * (n + 1)));
   }`;
 
@@ -205,7 +210,7 @@ function checkingPage(title, publicId, target, spare) {
     function offline() {
       document.body.innerHTML = ${JSON.stringify(OFFLINE_BODY)};
       // A script inside innerHTML never runs, so the retry has to be started from here.
-      snapRetry();
+      snapRetry(true);
     }
     // Not AbortSignal.timeout: iPhones before iOS 16 do not have it, and the page then
     // stopped on "Opening your photos" for good.
