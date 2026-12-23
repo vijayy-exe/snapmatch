@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from concurrent.futures.process import BrokenProcessPool
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -412,12 +413,23 @@ def process_photo(db: Session, photo: Photo) -> None:
         _mark_failed(db, photo, exc)
 
 
+# A photo that kills a face worker (out of memory, a crash in dlib) breaks the whole pool,
+# so every photo in that batch fails with BrokenProcessPool, guilty or not. Those stay
+# pending and are retried one at a time; one that breaks a worker twice is set aside.
+_pool_deaths: dict[int, int] = {}
+_isolate_until = 0.0
+SET_ASIDE_AFTER = 2
+
+
 def process_pending(db: Session, limit: int = 20) -> int:
     """Submits every pending photo to the pool *before* waiting on any of them, so a
     backlog is spread across all photo workers at once (docs/11 architecture rule 2) --
     submitting and blocking one at a time would only ever use one core, no matter how
     many workers the pool has."""
     # A guest's photo waits for the organiser's approval before anyone's face is looked for.
+    global _isolate_until
+    if time.time() < _isolate_until:
+        limit = 1  # find which photo breaks the worker
     photos = db.scalars(select(Photo).where(Photo.status == "pending", Photo.approval == "approved")
                         .order_by(Photo.id).limit(limit)).all()
     if not photos:
@@ -425,7 +437,17 @@ def process_pending(db: Session, limit: int = 20) -> int:
     jobs = [(p, pool.submit_photo(str(storage.photo_path(p.event_id, p.storage_key, "original")))) for p in photos]
     for p, future in jobs:
         try:
-            found = future.result()
+            try:
+                found = future.result()
+            except BrokenProcessPool:
+                _isolate_until = time.time() + 600
+                deaths = _pool_deaths[p.id] = _pool_deaths.get(p.id, 0) + 1
+                if len(jobs) == 1 and deaths >= SET_ASIDE_AFTER:
+                    raise RuntimeError("This photo stopped the face search twice, so it was set aside. "
+                                       "Try opening and re-saving it, then add it again.") from None
+                log.warning("face worker died during a batch; photo %s will be retried on its own", p.id)
+                db.rollback()
+                continue
             with WRITE_LOCK:
                 if db.scalar(select(Photo.id).where(Photo.id == p.id)) is None:
                     db.expunge(p)  # deleted while it was being searched for faces

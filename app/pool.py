@@ -13,7 +13,10 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import logging
+import threading
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 
 from PIL import Image, ImageOps
@@ -44,13 +47,32 @@ def pool_sizes() -> tuple[int, int]:
     return photo_workers, selfie_workers
 
 
+_log = logging.getLogger("snapmatch.pool")
+_pool_lock = threading.Lock()
+
+
+def _broken(executor: ProcessPoolExecutor | None) -> bool:
+    # ProcessPoolExecutor keeps itself unusable for good once one process has died.
+    return executor is None or bool(getattr(executor, "_broken", False))
+
+
 def _ensure_pools() -> tuple[ProcessPoolExecutor, ProcessPoolExecutor]:
+    """The two pools, rebuilding either one if a process in it died (24 Dec 2026: a dead
+    worker used to make every later selfie or photo fail until the app restarted)."""
     global _photo_pool, _selfie_pool
-    if _photo_pool is None or _selfie_pool is None:
+    with _pool_lock:
         photo_workers, selfie_workers = pool_sizes()
-        _photo_pool = ProcessPoolExecutor(max_workers=photo_workers, initializer=_worker_init)
-        _selfie_pool = ProcessPoolExecutor(max_workers=selfie_workers, initializer=_worker_init)
-    return _photo_pool, _selfie_pool
+        if _broken(_photo_pool):
+            if _photo_pool is not None:
+                _log.warning("a photo worker died: starting a new photo pool")
+                _photo_pool.shutdown(wait=False, cancel_futures=True)
+            _photo_pool = ProcessPoolExecutor(max_workers=photo_workers, initializer=_worker_init)
+        if _broken(_selfie_pool):
+            if _selfie_pool is not None:
+                _log.warning("a selfie worker died: starting a new selfie pool")
+                _selfie_pool.shutdown(wait=False, cancel_futures=True)
+            _selfie_pool = ProcessPoolExecutor(max_workers=selfie_workers, initializer=_worker_init)
+        return _photo_pool, _selfie_pool
 
 
 def warm() -> None:
@@ -127,9 +149,17 @@ def _detect_selfie_task(data: bytes) -> SelfieResult:
 
 
 async def detect_selfie(data: bytes) -> SelfieResult:
-    _, selfie_pool = _ensure_pools()
     loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(selfie_pool, _detect_selfie_task, data)
+    for attempt in (1, 2):
+        _, selfie_pool = _ensure_pools()
+        try:
+            return await loop.run_in_executor(selfie_pool, _detect_selfie_task, data)
+        except BrokenProcessPool:
+            # The worker died under this selfie (or just before). Once more on a new pool;
+            # a selfie that kills the worker twice is reported to the guest as an error.
+            if attempt == 2:
+                raise
+    raise AssertionError("unreachable")
 
 
 async def detect_photo_async(path: str) -> list[PhotoFace]:

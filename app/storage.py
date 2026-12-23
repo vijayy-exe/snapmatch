@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -25,6 +26,20 @@ def event_dir(event_id: int) -> Path:
 
 def sha1_of(data: bytes) -> str:
     return hashlib.sha1(data).hexdigest()
+
+
+def _save_jpeg(img: Image.Image, path: Path, quality: int) -> None:
+    """Write to a temporary name, then rename: a crash mid-write never leaves a cut-off
+    photo under the real name (24 Dec 2026)."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    img.save(tmp, "JPEG", quality=quality)
+    os.replace(tmp, path)
+
+
+def _write_bytes(path: Path, data: bytes) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
 
 
 def save_photo(event_id: int, data: bytes) -> tuple[str, int, int, str]:
@@ -49,7 +64,7 @@ def save_photo(event_id: int, data: bytes) -> tuple[str, int, int, str]:
     # regardless -- and the photographer still holds the true originals.
     if settings.original_max_side:
         img.thumbnail((settings.original_max_side, settings.original_max_side))
-    img.save(folder / "original.jpg", "JPEG", quality=settings.original_quality)
+    _save_jpeg(img, folder / "original.jpg", settings.original_quality)
     _write_variants(img, folder)
     # Deliberately the *stored* dimensions, not the uploaded ones: face boxes are
     # recorded in the coordinate space of the image that gets detected, which is
@@ -63,7 +78,7 @@ def _write_variants(img: Image.Image, folder: Path) -> None:
     for name, side in SIZES.items():
         copy = img.copy()
         copy.thumbnail((side, side))
-        copy.save(folder / f"{name}.jpg", "JPEG", quality=quality[name])
+        _save_jpeg(copy, folder / f"{name}.jpg", quality[name])
 
 
 def regenerate_variants(event_id: int, key: str) -> None:
@@ -91,7 +106,7 @@ def write_photo_variant(event_id: int, key: str, variant: str, data: bytes) -> N
     exact key the imported Photo row references."""
     path = photo_path(event_id, key, variant)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    _write_bytes(path, data)
 
 
 def dir_size_bytes(path: Path) -> int:
@@ -121,7 +136,7 @@ def _save_resized_jpeg(data: bytes, path: Path, max_size: int = 1600, quality: i
         raise ValueError("Not a readable image") from exc
     img.thumbnail((max_size, max_size))
     path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(path, "JPEG", quality=quality)
+    _save_jpeg(img, path, quality)
 
 
 def save_branding_image(event_id: int, name: str, data: bytes) -> None:
