@@ -12,7 +12,8 @@ Also: `start.sh` (starts it, never a second copy), `stop.sh`, `backup.sh`, same 
 2. Organiser page http://127.0.0.1:8001 : event is **Live**, "New guests can join" is on,
    the go-live checklist on the event page is all ticked.
 3. Scan the printed QR with your phone on **mobile data**. It must open the event page.
-4. `backup.sh` (also runs by itself when `start.sh` finds no backup from the last 24 hours).
+4. Backups run by themselves every 6 hours (03:30, 09:30, 15:30, 21:30) and are checked;
+   `backup.sh` makes one now. Copy `~/SnapMatchBackups` to a USB drive the night before.
 
 ## At the venue
 1. Charger in, **lid open** all day (closing the lid sleeps any Mac).
