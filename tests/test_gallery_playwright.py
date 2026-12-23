@@ -4,6 +4,7 @@ already has matches lands on a populated grid, the viewer opens and downloads,
 real zip. Mirrors tests/test_guest_entry_playwright.py's pattern (T4)."""
 from __future__ import annotations
 
+import os
 import socket
 import threading
 import time
@@ -51,11 +52,12 @@ def live_guest_server():
 def browser():
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch()
+            # SNAP_TEST_ENGINE=webkit (Safari on iPhone) or firefox runs the same tests there.
+            b = getattr(p, os.environ.get("SNAP_TEST_ENGINE", "chromium")).launch()
             yield b
             b.close()
     except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"chromium not available: {exc}")
+        pytest.skip(f"browser not available: {exc}")
 
 
 @pytest.fixture()

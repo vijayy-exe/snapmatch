@@ -65,7 +65,8 @@ def playwright_instance():
 
 @pytest.fixture(scope="module")
 def browser(playwright_instance):
-    b = playwright_instance.chromium.launch()
+    # SNAP_TEST_ENGINE=webkit (Safari on iPhone) or firefox runs the same tests there.
+    b = getattr(playwright_instance, os.environ.get("SNAP_TEST_ENGINE", "chromium")).launch()
     yield b
     b.close()
 
@@ -307,6 +308,8 @@ def test_g2_stalled_upload_gives_up_with_a_message(db, live_guest_server, page):
 
 def test_g2_works_on_slow_3g(db, live_guest_server, browser):
     """About 400 kbit/s up, 400 ms latency (Chrome's "Slow 3G"): the selfie still gets through."""
+    if browser.browser_type.name != "chromium":
+        pytest.skip("network throttling uses Chrome's DevTools protocol")
     ctx = browser.new_context(viewport={"width": 360, "height": 740})
     page = ctx.new_page()
     cdp = ctx.new_cdp_session(page)
