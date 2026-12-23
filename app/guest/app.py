@@ -71,7 +71,9 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="SnapMatch guest", lifespan=lifespan)
+# No /docs, /redoc or /openapi.json: they listed every guest API to anyone on the
+# internet (found 24 Dec 2026).
+app = FastAPI(title="SnapMatch guest", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 
 

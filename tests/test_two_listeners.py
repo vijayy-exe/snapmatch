@@ -1,6 +1,8 @@
 """docs/11 architecture rule 1: the guest app must never serve an admin route."""
 from __future__ import annotations
 
+import pytest
+
 ADMIN_ONLY_PATHS = [
     "/dashboard",
     "/dashboard/events",
@@ -32,3 +34,13 @@ def test_guest_paths_exist_on_guest_app_not_admin_app(admin_client):
 def test_both_apps_have_their_own_healthz(admin_client, guest_client):
     assert admin_client.get("/healthz").status_code == 200
     assert guest_client.get("/healthz").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"])
+def test_no_api_docs_on_either_app(path):
+    """The guest app is on the internet: FastAPI's built-in docs listed every API there."""
+    from fastapi.testclient import TestClient
+    from app.admin.app import app as admin_app
+    from app.guest.app import app as guest_app
+    for app in (guest_app, admin_app):
+        assert TestClient(app).get(path).status_code == 404

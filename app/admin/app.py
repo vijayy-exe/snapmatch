@@ -43,7 +43,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="SnapMatch admin", lifespan=lifespan)
+app = FastAPI(title="SnapMatch admin", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, same_site="lax", max_age=14 * 24 * 3600)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 
