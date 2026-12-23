@@ -155,9 +155,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--public-id", required=True, help="Event public_id to load-test against")
-    parser.add_argument("--profile", choices=list(PROFILES), default="S")
+    parser.add_argument("--profile", default="S", help="S, M, L or Burst")
     parser.add_argument("--label", default=None)
+    parser.add_argument("--guests", type=int, help="custom profile: this many guests ...")
+    parser.add_argument("--window", type=int, default=120, help="... arriving over this many seconds")
     args = parser.parse_args()
+    if args.guests:
+        args.profile = f"{args.guests}g"
+        PROFILES[args.profile] = (args.guests, args.window)
 
     print_summary("Machine", list(machine_info().items()))
     n_guests, window_s = PROFILES[args.profile]
@@ -172,6 +177,10 @@ def main() -> None:
     count_429 = status_counts.get(429, 0)
     print_summary("Status codes", sorted(status_counts.items()))
     print(f"\nError rate (4xx/5xx/network): {rate_4xx_5xx:.2f}%  |  429s: {count_429}")
+    page_times = [e["ms"] for e in recorder.events if not e["kind"].startswith("_") and e["kind"] != "zip"]
+    if page_times:
+        print(f"All requests except zip downloads: {len(page_times)}, p95 {percentile(page_times, 95):.0f} ms, "
+              f"p99 {percentile(page_times, 99):.0f} ms")
 
     out_dir = results_dir(args.label)
     write_csv(out_dir / f"load_guests_{args.profile}.csv",

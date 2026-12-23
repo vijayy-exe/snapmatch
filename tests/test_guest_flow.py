@@ -35,3 +35,9 @@ def test_feed_rejects_unknown_token(guest_client):
 def test_feed_requires_a_token(guest_client):
     resp = guest_client.get("/api/g/feed")
     assert resp.status_code == 401
+
+
+def test_selfie_limit_fits_a_crowd_on_one_wifi():
+    """Load test, 24 Dec 2026: 100 guests through one address hit 120 per 10 minutes."""
+    from app.config import settings
+    assert settings.selfie_rate_limit >= 400

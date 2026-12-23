@@ -154,9 +154,11 @@ class Settings:
         self.selfie_min_sharpness = float(_env("SNAP_SELFIE_MIN_SHARPNESS", "60"))
         # Per IP address, per 10 minutes. docs/14 said 6, but guests on the hall's Wi-Fi,
         # or on one mobile carrier's shared address, all arrive from a single IP, so 6
-        # would have locked out most of a wedding. 120 still stops a script. Assumption
-        # until the venue rehearsal: raise it with SNAP_SELFIE_RATE_LIMIT if needed.
-        self.selfie_rate_limit = int(_env("SNAP_SELFIE_RATE_LIMIT", "120"))
+        # would have locked out most of a wedding. 120 did too in the load test of
+        # 24 Dec 2026 (one address, like a venue Wi-Fi: 10 of 100 guests refused, then
+        # all of the next 200). 600 is one a second on average: a crowd fits, and a script
+        # is still stopped (each selfie costs CPU in the selfie pool). SNAP_SELFIE_RATE_LIMIT.
+        self.selfie_rate_limit = int(_env("SNAP_SELFIE_RATE_LIMIT", "600"))
         # Photos one guest may add to one event (docs/09), when guest uploads are on.
         self.guest_upload_limit = int(_env("SNAP_GUEST_UPLOAD_LIMIT", "50"))
         # Photos per event this laptop is rated for (docs/16, T18): 0 = not measured, so
