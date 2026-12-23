@@ -6,6 +6,8 @@ import hashlib
 import io
 import os
 import shutil
+import subprocess
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -42,16 +44,51 @@ def _write_bytes(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
+HEIF_BRANDS = {b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"}
+
+
+def is_heif(data: bytes) -> bool:
+    """iPhone photos (HEIC). Pillow cannot read them by itself."""
+    return len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in HEIF_BRANDS
+
+
+def heif_to_jpeg(data: bytes) -> bytes | None:
+    """Turn an iPhone HEIC photo into JPEG bytes with macOS's own converter (sips), so no
+    extra library (the pillow-heif wheels bundle the GPL x265 encoder). Found 24 Dec 2026:
+    HEIC was offered in the upload screens but every HEIC file failed. Only for event and
+    guest photos, which are stored anyway, never for a selfie (those are never written to
+    disk; the guest's browser turns a selfie into JPEG first). None where sips is missing
+    (not a Mac) or the file is broken."""
+    sips = shutil.which("sips") or ("/usr/bin/sips" if Path("/usr/bin/sips").exists() else None)
+    if not sips:
+        return None
+    with tempfile.TemporaryDirectory(prefix="snap-heic-") as tmp:
+        src, dst = Path(tmp) / "in.heic", Path(tmp) / "out.jpg"
+        src.write_bytes(data)
+        try:
+            subprocess.run([sips, "-s", "format", "jpeg", "-s", "formatOptions", "95", str(src), "--out", str(dst)],
+                           capture_output=True, timeout=60, check=True)
+            return dst.read_bytes()
+        except (subprocess.SubprocessError, OSError):
+            return None
+
+
 def save_photo(event_id: int, data: bytes) -> tuple[str, int, int, str]:
     """Validate and store an upload. Returns (storage_key, width, height, sha1).
     Raises ValueError if not an image. sha1 is of the raw uploaded bytes (not the
     re-encoded JPEG), so re-importing the exact same file -- the O5 "Import from
     folder"/"Watch a folder" dedupe key (docs/13) -- always matches even though the
     stored original gets re-saved as JPEG q95 regardless of the source format."""
+    if is_heif(data):
+        data_to_read = heif_to_jpeg(data)
+        if data_to_read is None:
+            raise ValueError("Not a readable image")
+    else:
+        data_to_read = data
     try:
-        img = Image.open(io.BytesIO(data))
+        img = Image.open(io.BytesIO(data_to_read))
         img.verify()
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data_to_read))).convert("RGB")
     except Exception as exc:  # noqa: BLE001
         raise ValueError("Not a readable image") from exc
     key = uuid.uuid4().hex
