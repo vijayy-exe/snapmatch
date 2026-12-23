@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import plistlib
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -92,8 +93,24 @@ def install(names: list[str]) -> None:
         with open(path, "wb") as fh:
             plistlib.dump(plist_for(name, jobs()[name]), fh)
         _launchctl("bootout", f"gui/{_uid()}/{label}")
-        r = _launchctl("bootstrap", f"gui/{_uid()}", str(path))
+        # bootout returns before the old job has finished stopping; bootstrapping then
+        # fails with "5: Input/output error" (seen 24 Dec 2026, it left the app down).
+        # Wait for the old one to be gone, then retry a few times.
+        _wait_gone(label)
+        for attempt in range(5):
+            r = _launchctl("bootstrap", f"gui/{_uid()}", str(path))
+            if r.returncode == 0:
+                break
+            time.sleep(2 + 2 * attempt)
         print(f"{label}: {'started' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
+
+
+def _wait_gone(label: str, seconds: float = 30) -> None:
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if _launchctl("print", f"gui/{_uid()}/{label}").returncode != 0:
+            return
+        time.sleep(0.5)
 
 
 def uninstall(names: list[str]) -> None:

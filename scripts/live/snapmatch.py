@@ -35,7 +35,8 @@ RELAY = os.environ.get("SNAP_RELAY_URL", "https://snapmatch-relay.vijay-snapmatc
 GUEST = "http://127.0.0.1:8000"
 ADMIN = "http://127.0.0.1:8001"
 BACKUP_MAX_AGE_H = 24
-MIN_FREE_GB = 20
+MIN_FREE_GB = 10          # below this: not ready (imports stop at 5 GB)
+COMFORT_FREE_GB = 20      # below this: a warning, guests are not affected yet
 
 results: list[tuple[bool, str, str]] = []
 
@@ -44,6 +45,11 @@ def check(ok: bool, what: str, fix: str = "") -> bool:
     results.append((ok, what, fix))
     print(f"{'PASS' if ok else 'FAIL'}  {what}" + ("" if ok or not fix else f"\n      -> {fix}"), flush=True)
     return ok
+
+
+def warn(what: str, fix: str) -> None:
+    """Worth fixing soon, but guests can still scan: does not make the check fail."""
+    print(f"WARN  {what}\n      -> {fix}", flush=True)
 
 
 def get(url: str, timeout: float = 5) -> tuple[int, bytes]:
@@ -211,8 +217,15 @@ def check_admin_blocked() -> bool:
 
 def check_machine() -> None:
     du = shutil.disk_usage(DATA)
-    check(du.free / 1024 ** 3 >= MIN_FREE_GB, f"{du.free / 1024 ** 3:.0f} GB free on the disk",
-          f"free up space to at least {MIN_FREE_GB} GB (imports stop at 5 GB)")
+    free = du.free / 1024 ** 3
+    if check(free >= MIN_FREE_GB, f"{free:.0f} GB free on the disk",
+             f"free up space to at least {COMFORT_FREE_GB} GB now (imports stop at 5 GB)") \
+            and free < COMFORT_FREE_GB:
+        # Measured 24 Dec 2026: 923 photos take 3.9 GB here (about 4.3 MB each with their
+        # smaller copies), and the backup mirror keeps a second copy of each.
+        warn(f"only {free:.0f} GB free: about {int(free * 1024 / 4.3 / 2):,} more photos fit "
+             "with their backup copy",
+             f"free up space before a big event: 3,000 photos need about 26 GB with backups")
     batt = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True).stdout
     check("AC Power" in batt, "laptop is on the charger", "plug in the charger: on battery the Mac can sleep")
     pm = subprocess.run(["pmset", "-g"], capture_output=True, text=True).stdout
