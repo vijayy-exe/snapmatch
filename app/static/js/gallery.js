@@ -111,6 +111,12 @@
     } catch (e) {
       failures++;
       if (failures >= (loaded ? 3 : 1)) showOffline();
+      if (failures >= 2 && window.snapRelocate && token) {
+        // The laptop may have moved to a new internet address: ask the relay.
+        let relay = "";
+        try { relay = link ? new URL(link).origin : ""; } catch (err) { /* no link yet */ }
+        window.snapRelocate(relay, (info && info.public_id) || store.get(EVENT_KEY), "/g#g=" + token);
+      }
     } finally {
       polling = false;
     }

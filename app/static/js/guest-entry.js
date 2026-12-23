@@ -285,6 +285,10 @@
     }
     clearTimeout(slow);
     sending = false;
+    if (code === "network" && window.snapRelocate) {
+      // This address may have stopped working because the laptop moved to a new one.
+      if (await window.snapRelocate(EVENT.relay, EVENT.publicId, "/e/" + EVENT.publicId)) return;
+    }
     if (code) { backToSelfie(code); return; }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ token: body.token }));

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 
 import uvicorn
 
@@ -40,6 +41,20 @@ async def _serve() -> None:
     keepawake.start()
 
     tunnel_manager = None
+    if not settings.start_tunnel and os.environ.get("SNAP_EXTERNAL_TUNNELS") == "1":
+        # Live install: app.tunnels runs in its own launchd job; read its status file.
+        from .tunnels import ExternalTunnelView
+        tunnel.set_active_manager(ExternalTunnelView())
+        if settings.relay_url:
+            # The tunnels process only reads the database, so the one-time relay handshake
+            # (install id and secret) happens here, off the start-up path.
+            def _handshake() -> None:
+                try:
+                    tunnel.get_or_create_install_id()
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("relay handshake failed: %s", exc)
+            import threading
+            threading.Thread(target=_handshake, name="relay-handshake", daemon=True).start()
     if settings.start_tunnel:
         tunnel_manager = tunnel.TunnelManager()
         tunnel.set_active_manager(tunnel_manager)

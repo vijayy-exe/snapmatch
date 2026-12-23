@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.formparsers import MultiPartParser
 
-from .. import importing, links, mailer, matching, pool, seq, signing
+from .. import importing, links, mailer, matching, network, pool, seq, signing
 from .. import storage as storage_mod
 from ..color import accent_tokens
 from ..config import BASE_DIR, settings
@@ -107,9 +107,11 @@ def guest_form(public_id: str, request: Request, db: Session = Depends(get_db)):
     photo_count = db.scalar(select(func.count()).select_from(Photo).where(
         Photo.event_id == event.id, Photo.approval == "approved", Photo.hidden.is_(False))) or 0
     organiser = db.get(Organiser, 1)
+    # The relay's address lets an open page find the laptop again after a tunnel change.
+    relay_origin = settings.relay_url if settings.relay_url and network.get_network_mode(db) == "internet" else ""
     return render(request, "guest_form.html", event=event, photo_count=photo_count,
                  i18n=all_strings(), default_lang=DEFAULT_LANGUAGE, accent_style=event_accent_style(event),
-                 organiser_name=organiser.name if organiser else "")
+                 organiser_name=organiser.name if organiser else "", relay_origin=relay_origin)
 
 
 MAX_SELFIE_FRAMES = 5  # the client sends 3; this is just a bound on what is accepted

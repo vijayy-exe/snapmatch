@@ -156,3 +156,56 @@ describe("POST /api/unregister", () => {
     expect(await env.RELAY_KV.get("event:unreg1")).toBeNull();
   });
 });
+
+async function register(secret, body) {
+  const { text, sig } = await signedBody(secret, { ...body, ts: Math.floor(Date.now() / 1000) });
+  return SELF.fetch("https://relay.test/api/register", { method: "POST", body: text, headers: { "X-Sig": sig } });
+}
+
+describe("spare address (24 Dec 2026)", () => {
+  it("stores a spare and offers both addresses, main first", async () => {
+    const { install_id, secret } = await install();
+    const target = "https://main-one.trycloudflare.com";
+    const spare = "https://spare-one.trycloudflare.com";
+    expect((await register(secret, { install_id, public_id: "spare1", target, spare, title: "T" })).status).toBe(200);
+    const page = await (await SELF.fetch("https://relay.test/e/spare1")).text();
+    expect(page.indexOf(target)).toBeGreaterThan(0);
+    expect(page.indexOf(spare)).toBeGreaterThan(page.indexOf(target));
+    const where = await SELF.fetch("https://relay.test/api/where/spare1");
+    expect(where.headers.get("access-control-allow-origin")).toBe("*");
+    expect(where.headers.get("cache-control")).toBe("no-store");
+    expect((await where.json()).addresses).toEqual([target, spare]);
+  });
+
+  it("rejects a spare that is not a quick tunnel address, or equals the main one", async () => {
+    const { install_id, secret } = await install();
+    const target = "https://main-two.trycloudflare.com";
+    for (const spare of ["https://evil.example.com", target]) {
+      const res = await register(secret, { install_id, public_id: "spare2", target, spare, title: "T" });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("bad_spare");
+    }
+  });
+
+  it("writes KV again only when main or spare changes", async () => {
+    const { install_id, secret } = await install();
+    const base = { install_id, public_id: "spare3", target: "https://m3.trycloudflare.com", title: "T" };
+    await register(secret, { ...base, spare: "https://s3.trycloudflare.com" });
+    const same = await (await register(secret, { ...base, spare: "https://s3.trycloudflare.com" })).json();
+    expect(same.changed).toBe(false);
+    const moved = await (await register(secret, { ...base, spare: "https://s4.trycloudflare.com" })).json();
+    expect(moved.changed).toBe(true);
+  });
+
+  it("pages are never cached and the offline page keeps trying", async () => {
+    const res = await SELF.fetch("https://relay.test/e/never-registered");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const page = await res.text();
+    expect(page).toContain("location.reload");
+    expect(page).not.toContain("AbortSignal.timeout");
+  });
+
+  it("where answers 404 for an unknown event", async () => {
+    expect((await SELF.fetch("https://relay.test/api/where/nobody")).status).toBe(404);
+  });
+});

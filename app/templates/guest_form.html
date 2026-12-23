@@ -134,9 +134,11 @@
   window.SNAPMATCH_EVENT = {
     publicId: {{ event.public_id | tojson }},
     photoCount: {{ photo_count | tojson }},
-    tamil: {{ event.tamil_enabled | tojson }}
+    tamil: {{ event.tamil_enabled | tojson }},
+    relay: {{ relay_origin | tojson }}
   };
 </script>
 <script src="/static/js/i18n.js"></script>
+<script src="/static/js/relocate.js"></script>
 <script src="/static/js/guest-entry.js"></script>
 {% endblock %}

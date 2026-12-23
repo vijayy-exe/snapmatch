@@ -55,6 +55,8 @@ def plist_for(name: str, args: list[str]) -> dict:
     if name == "app":
         # Tunnels run in their own job, so an app restart keeps the same public address.
         env["SNAP_START_TUNNEL"] = os.environ.get("SNAP_APP_START_TUNNEL", "0")
+        if env["SNAP_START_TUNNEL"] == "0":
+            env["SNAP_EXTERNAL_TUNNELS"] = "1"
     return {
         "Label": PREFIX + name,
         "ProgramArguments": args,

@@ -37,7 +37,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 FAKE_TARGET = "https://snaptest-offline-retry.trycloudflare.com"
+FAKE_SPARE = "https://snaptest-spare.trycloudflare.com"
 PUBLIC_ID = "relaytest1"
+SPARE_ID = "relaytest2"
 REAL_PAGE_MARK = "REAL-GUEST-PAGE-7f3a"
 
 
@@ -75,10 +77,8 @@ def relay_url():
         else:
             pytest.fail("local relay did not start")
         install = _post(base + "/api/install", b"")
-        body = json.dumps({"install_id": install["install_id"], "public_id": PUBLIC_ID,
-                           "target": FAKE_TARGET, "title": "Relay Test", "ts": int(time.time())}).encode()
-        sig = hmac.new(install["secret"].encode(), body, hashlib.sha256).hexdigest()
-        assert _post(base + "/api/register", body, {"X-Sig": sig})["ok"] is True
+        _register(base, install, PUBLIC_ID, FAKE_TARGET)
+        _register(base, install, SPARE_ID, FAKE_TARGET, FAKE_SPARE)
         yield base
     finally:
         proc.terminate()
@@ -89,7 +89,14 @@ def relay_url():
         shutil.rmtree(state, ignore_errors=True)
 
 
-def _fake_laptop(page, state: dict) -> None:
+def _register(base: str, install: dict, public_id: str, target: str, spare: str = "") -> None:
+    body = json.dumps({"install_id": install["install_id"], "public_id": public_id, "target": target,
+                       "spare": spare, "title": "Relay Test", "ts": int(time.time())}).encode()
+    sig = hmac.new(install["secret"].encode(), body, hashlib.sha256).hexdigest()
+    assert _post(base + "/api/register", body, {"X-Sig": sig})["ok"] is True
+
+
+def _fake_laptop(page, state: dict, target: str = FAKE_TARGET) -> None:
     def handle(route):
         url = route.request.url
         if not state["up"]:
@@ -99,7 +106,7 @@ def _fake_laptop(page, state: dict) -> None:
                           headers={"access-control-allow-origin": "*"})
         else:
             route.fulfill(status=200, content_type="text/html", body=f"<html><body>{REAL_PAGE_MARK}</body></html>")
-    page.route(FAKE_TARGET + "/**", handle)
+    page.route(target + "/**", handle)
 
 
 @pytest.mark.parametrize("engine", ["chromium", "webkit", "firefox"])
@@ -139,3 +146,59 @@ def test_unknown_event_offline_page_also_retries(relay_url):
         assert "location.reload" in html
     else:
         pytest.fail("expected 404 for an unknown event")
+
+
+def _launch(p, engine):
+    try:
+        return getattr(p, engine).launch()
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"{engine} not installed: {e}")
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_dead_main_tunnel_falls_back_to_the_spare(relay_url, engine):
+    """The main tunnel is gone; the page must reach the spare on the first load, without
+    waiting for the relay's stored address to change."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p, engine)
+        try:
+            page = browser.new_page()
+            _fake_laptop(page, {"up": False}, FAKE_TARGET)
+            _fake_laptop(page, {"up": True}, FAKE_SPARE)
+            t0 = time.time()
+            page.goto(f"{relay_url}/e/{SPARE_ID}#g=tok123")
+            page.wait_for_url(f"{FAKE_SPARE}/e/{SPARE_ID}#g=tok123", timeout=15000)
+            assert time.time() - t0 < 10
+        finally:
+            browser.close()
+
+
+def test_main_tunnel_is_preferred_when_both_answer(relay_url):
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p, "chromium")
+        try:
+            page = browser.new_page()
+            _fake_laptop(page, {"up": True}, FAKE_TARGET)
+            _fake_laptop(page, {"up": True}, FAKE_SPARE)
+            page.goto(f"{relay_url}/e/{SPARE_ID}")
+            page.wait_for_url(f"{FAKE_TARGET}/e/{SPARE_ID}*", timeout=15000)
+        finally:
+            browser.close()
+
+
+def test_phone_without_abortsignal_timeout_still_gets_through(relay_url):
+    """iPhones before iOS 16 have no AbortSignal.timeout. The old page called it and
+    stopped on "Opening your photos" for good."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as p:
+        browser = _launch(p, "webkit")
+        try:
+            page = browser.new_page()
+            page.add_init_script("delete AbortSignal.timeout; AbortSignal.timeout = undefined;")
+            _fake_laptop(page, {"up": True}, FAKE_TARGET)
+            page.goto(f"{relay_url}/e/{PUBLIC_ID}")
+            page.wait_for_url(f"{FAKE_TARGET}/e/{PUBLIC_ID}*", timeout=15000)
+        finally:
+            browser.close()

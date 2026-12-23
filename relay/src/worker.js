@@ -9,7 +9,11 @@
  *
  * KV layout (binding: RELAY_KV):
  *   install:<install_id>        -> { secret }
- *   event:<public_id>           -> { install_id, target, title, updated_at }
+ *   event:<public_id>           -> { install_id, target, spare, title, updated_at }
+ *
+ * target is the laptop's main tunnel address, spare a second, already working tunnel to the
+ * same laptop (empty if none). The page tries both, so a dead main tunnel costs a guest
+ * seconds, not the minute a KV change can take to reach every Cloudflare location.
  *   ratelimit:install:<ip>      -> count (expiring)
  */
 
@@ -19,8 +23,10 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
+// no-store: a phone must never reuse an old copy that names a tunnel address that is gone.
 function html(body, status = 200) {
-  return new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+  return new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8",
+                                                   "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 }
 
 function timingSafeEqual(a, b) {
@@ -85,9 +91,11 @@ async function handleRegister(request, env) {
   if (!verified.ok) return json({ error: verified.error }, verified.status);
   const { install_id, body } = verified;
   const { public_id, target, title, ts } = body;
+  const spare = body.spare || "";
 
   if (!public_id || !target || !title) return json({ error: "missing_fields" }, 400);
   if (!TARGET_RE.test(target)) return json({ error: "bad_target" }, 400);
+  if (spare && (!TARGET_RE.test(spare) || spare === target)) return json({ error: "bad_spare" }, 400);
 
   const existingRaw = await env.RELAY_KV.get(`event:${public_id}`);
   if (existingRaw) {
@@ -95,12 +103,12 @@ async function handleRegister(request, env) {
     if (existing.install_id !== install_id) {
       return json({ error: "owned_by_another_install" }, 403);
     }
-    if (existing.target === target) {
-      return json({ ok: true, changed: false }); // no KV write needed
+    if (existing.target === target && (existing.spare || "") === spare && existing.title === title) {
+      return json({ ok: true, changed: false }); // no KV write: the free plan allows 1,000 a day
     }
   }
 
-  await env.RELAY_KV.put(`event:${public_id}`, JSON.stringify({ install_id, target, title, updated_at: ts }));
+  await env.RELAY_KV.put(`event:${public_id}`, JSON.stringify({ install_id, target, spare, title, updated_at: ts }));
   return json({ ok: true, changed: true });
 }
 
@@ -156,11 +164,19 @@ const OFFLINE_BODY = `<main>
   <div class="line"></div>
 </main>`;
 
+// Tries again after 10 s, then 20, then every 30 s. The count lives in sessionStorage, not
+// the address: the address fragment carries the guest's #g= token and must stay exactly as is.
+const RETRY_SCRIPT = `function snapRetry() {
+    var n = 2;
+    try { n = parseInt(sessionStorage.getItem("snap-retry") || "0", 10) || 0; sessionStorage.setItem("snap-retry", String(n + 1)); } catch (e) {}
+    setTimeout(function () { location.reload(); }, Math.min(30000, 10000 * (n + 1)));
+  }`;
+
 function offlinePage(title) {
-  return page(title, OFFLINE_BODY, `<script>setTimeout(() => location.reload(), 30000);</script>`);
+  return page(title, OFFLINE_BODY, `<script>${RETRY_SCRIPT}; snapRetry();</script>`);
 }
 
-function checkingPage(title, publicId, target) {
+function checkingPage(title, publicId, target, spare) {
   return page(title, `<main>
   <h1>${escapeHtml(title)}</h1>
   <p>Opening your photos</p>
@@ -184,17 +200,37 @@ function checkingPage(title, publicId, target) {
       try { token = localStorage.getItem(key); } catch (e) {}
     }
     var hash = token ? "#g=" + token : "";
-    var target = ${JSON.stringify(target)};
-    fetch(target + "/healthz", { signal: AbortSignal.timeout(4000) })
-      .then(function (r) { if (!r.ok) throw new Error("unhealthy"); return r.json(); })
-      .then(function () {
-        location.replace(target + "/e/${publicId}" + hash);
-      })
-      .catch(function () {
-        document.body.innerHTML = ${JSON.stringify(OFFLINE_BODY)};
-        // A script inside innerHTML never runs, so the retry has to be started from here.
-        setTimeout(function () { location.reload(); }, 30000);
+    var addresses = ${JSON.stringify([target, spare].filter(Boolean))};
+    ${RETRY_SCRIPT}
+    function offline() {
+      document.body.innerHTML = ${JSON.stringify(OFFLINE_BODY)};
+      // A script inside innerHTML never runs, so the retry has to be started from here.
+      snapRetry();
+    }
+    // Not AbortSignal.timeout: iPhones before iOS 16 do not have it, and the page then
+    // stopped on "Opening your photos" for good.
+    function healthy(base, ms) {
+      return new Promise(function (resolve) {
+        var done = false, ctl = null;
+        try { ctl = new AbortController(); } catch (e) {}
+        var timer = setTimeout(function () { if (!done) { done = true; if (ctl) ctl.abort(); resolve(false); } }, ms);
+        fetch(base + "/healthz", ctl ? { signal: ctl.signal, cache: "no-store" } : { cache: "no-store" })
+          .then(function (r) { if (!done) { done = true; clearTimeout(timer); resolve(r.ok); } })
+          .catch(function () { if (!done) { done = true; clearTimeout(timer); resolve(false); } });
       });
+    }
+    function go(base) {
+      try { sessionStorage.removeItem("snap-retry"); } catch (e) {}
+      location.replace(base + "/e/${publicId}" + hash);
+    }
+    // Ask both addresses at once. The main one wins if it answers; the spare is used only
+    // when the main one does not.
+    var checks = addresses.map(function (a) { return healthy(a, 5000); });
+    checks[0].then(function (ok) {
+      if (ok) return go(addresses[0]);
+      if (checks.length < 2) return offline();
+      checks[1].then(function (ok2) { if (ok2) go(addresses[1]); else offline(); });
+    });
   })();
 </script>`);
 }
@@ -202,8 +238,19 @@ function checkingPage(title, publicId, target) {
 async function handleEventPage(publicId, env) {
   const raw = await env.RELAY_KV.get(`event:${publicId}`);
   if (!raw) return html(offlinePage("SnapMatch"), 404);
-  const { target, title } = JSON.parse(raw);
-  return html(checkingPage(title, publicId, target));
+  const { target, spare, title } = JSON.parse(raw);
+  return html(checkingPage(title, publicId, target, spare || ""));
+}
+
+// For a guest page that is already open on a tunnel address that stopped answering: where
+// is the laptop now? Only addresses, no personal data, so any page may ask.
+async function handleWhere(publicId, env) {
+  const raw = await env.RELAY_KV.get(`event:${publicId}`);
+  const headers = { "content-type": "application/json", "cache-control": "no-store",
+                    "access-control-allow-origin": "*" };
+  if (!raw) return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers });
+  const { target, spare } = JSON.parse(raw);
+  return new Response(JSON.stringify({ addresses: [target, spare].filter(Boolean) }), { headers });
 }
 
 export default {
@@ -217,6 +264,8 @@ export default {
 
     const eventMatch = pathname.match(/^\/e\/([A-Za-z0-9_-]+)$/);
     if (request.method === "GET" && eventMatch) return handleEventPage(eventMatch[1], env);
+    const whereMatch = pathname.match(/^\/api\/where\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "GET" && whereMatch) return handleWhere(whereMatch[1], env);
 
     return json({ error: "not_found" }, 404);
   },
