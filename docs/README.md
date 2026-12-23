@@ -2,7 +2,7 @@
 
 Working name: **SnapMatch** (placeholder, check trademark before use).
 
-**Docs 11 to 18 (30 Nov 2026) describe v2 and win over docs 01 to 10 where they conflict.** The old email based build plan is in [archive/BUILD_PLAN_v1.md](archive/BUILD_PLAN_v1.md).
+**Docs 11 to 19 (30 Nov 2026) describe v2 and win over docs 01 to 10 where they conflict.** The old email based build plan is in [archive/BUILD_PLAN_v1.md](archive/BUILD_PLAN_v1.md).
 
 | # | Doc | What it covers |
 |---|-----|----------------|
@@ -24,5 +24,7 @@ Working name: **SnapMatch** (placeholder, check trademark before use).
 | 16 | [Performance test plan](16-performance-test-plan.md) | Benchmarks, pass lines, failure tests, capacity table to fill |
 | 17 | [Privacy, laptop model](17-privacy-laptop-model.md) | DPDP roles and duties when data lives on the organiser's laptop |
 | 18 | [Roadmap v2](18-roadmap-v2.md) | Phases, wedding milestones, acceptance, open decisions |
+| 19 | [Matching accuracy and selfie flow](19-matching-accuracy-and-selfie-flow.md) | Why wrong photos appear, the matching rules, the "Is this you?" step |
+| | [Visual upgrade](CHANGES_VISUAL_UPGRADE.md) | The brief behind the December 2026 redesign |
 
 Items marked **[Assumption]** are guesses to confirm. Items marked **[Verify]** are facts to check against the source before relying on them.

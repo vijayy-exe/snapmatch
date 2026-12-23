@@ -1,5 +1,39 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Wedding-ready upgrade: reliability, guest photos, full redesign -- 23 Dec 2026
+
+Branch `upgrade/wedding-ready`. The code before it is tagged `before-upgrade-2026-12-23`.
+
+**First start after this change** backs up the database next to itself and then updates it
+(guest uploads, migration `e2b7a90c41d3`). Tried on a copy of the real one: 4 events, 7 guests
+and 923 photos came through.
+
+Added
+- Guests can add photos (G9, O7): off per event by default, approved one by one or in bulk,
+  location and camera data removed, 50 per guest, removable by the guest.
+- "This Wi-Fi only" really listens on the Wi-Fi (`app/lanserver.py`). Before, the mode showed
+  a code that no phone could open, because the guest app only listened on 127.0.0.1.
+- Folder import runs in the background with progress. Large photo lists are paged.
+- Zip downloads are streamed with real sizes shown first.
+- Replace every gallery link at once (docs/17). Privacy contact and dashboard password can be
+  changed in Settings. A checklist on the event page for the days before.
+- `bench/label_photos.py`: tick who is in each photo, for `bench/rules_eval.py`. That script
+  already does what docs/19 asks of the accuracy test, so `accuracy_eval.py` was left alone.
+
+Redesigned: every guest and organiser screen, poster, table cards, setup, start-up page and
+the relay's pages. All text is in `app/i18n/`. `scripts/screenshots.py` captures every screen;
+`tests/visual/` checks each for errors, outside requests, sideways scroll and small buttons.
+
+Found on the way: the relay's "offline" page never tried again by itself when the laptop was
+down, because its script was added with innerHTML. Fixed in `relay/src/worker.js`, **not
+deployed**: the live relay still has the old page. The relay's own tests (`npm test` in
+`relay/`) were not run, vitest is not installed here. The page was checked in a browser.
+
+Still needs people
+- T10 and T27: the family accuracy test. All thresholds are still defaults, not measured ones.
+- T11: rehearsal at the venue, with real phones, including once in Wi-Fi mode.
+- T17: a native Tamil reader. Most Tamil text is new and machine written.
+
 ## T19 Event PIN -- half of the two docs/17 mitigations -- 11 Dec 2026
 
 docs/17 "Open risk: someone uses another person's photo" lists **two** Phase 2

@@ -135,48 +135,48 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-function offlinePage(title) {
-  // Styled with the same tokens as the main app (docs/15) -- inlined here since
-  // the relay has no access to app/static/css/*.css at deploy time; kept tiny
-  // and just reuses the same colour values rather than importing the files.
+// The relay cannot load the app's stylesheet (that lives on the laptop it is trying to reach),
+// so the few colours it needs are repeated here.
+const PAGE_STYLE = `<style>
+  body { display: grid; place-items: center; min-height: 100vh; min-height: 100svh; margin: 0; padding: 24px; box-sizing: border-box;
+         background: #FAF8F4; color: #1E1B18; font: 16px/1.55 -apple-system, system-ui, Roboto, sans-serif; text-align: center; }
+  main { max-width: 340px; }
+  h1 { margin: 0 0 10px; font: italic 500 32px/1.15 Georgia, "Times New Roman", serif; letter-spacing: -0.01em; }
+  p { margin: 0; color: #6B635A; }
+  .line { width: 120px; height: 2px; margin: 28px auto 0; border-radius: 2px; background: rgb(122 78 45 / 0.18); overflow: hidden; }
+  .line::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: #7A4E2D; animation: go 1.4s ease-in-out infinite; }
+  @keyframes go { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @media (prefers-color-scheme: dark) { body { background: #12110F; color: #F4F0EA; } p { color: #B0A89E; } .line::after { background: #D9B08C; } }
+  @media (prefers-reduced-motion: reduce) { .line::after { animation: none; width: 100%; } }
+</style>`;
+
+function page(title, body, script) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>${escapeHtml(title || "SnapMatch")}</title>
-<style>
-  body { font-family: -apple-system, system-ui, sans-serif; background: #FAF7F2; color: #1E1B18; margin: 0;
-        display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; text-align: center; }
-  .card { max-width: 360px; }
-  h1 { font-size: 1.25rem; margin-bottom: 8px; }
-  p { color: #6B6560; font-size: 0.9rem; }
-  .spinner { width: 28px; height: 28px; border: 3px solid #E4DFD8; border-top-color: #7A4E2D; border-radius: 50%;
-            margin: 0 auto 16px; animation: spin 0.8s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-</style></head>
-<body><div class="card">
-  <div class="spinner"></div>
-  <h1>The photo host is offline right now</h1>
-  <p>Your photos are safe. Trying again every 30 seconds...</p>
-</div>
-<script>setTimeout(() => location.reload(), 30000);</script>
+${PAGE_STYLE}</head>
+<body>${body}
+${script}
 </body></html>`;
 }
 
-function checkingPage(title, publicId, target, fragment) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
-<style>
-  body { font-family: -apple-system, system-ui, sans-serif; background: #FAF7F2; color: #1E1B18; margin: 0;
-        display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; text-align: center; }
-  .spinner { width: 28px; height: 28px; border: 3px solid #E4DFD8; border-top-color: #7A4E2D; border-radius: 50%;
-            margin: 0 auto 16px; animation: spin 0.8s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-</style></head>
-<body><div>
-  <div class="spinner"></div>
-  <p>Connecting to the photo host...</p>
-</div>
-<script>
+const OFFLINE_BODY = `<main>
+  <h1>Back in a moment</h1>
+  <p>The laptop with the photos is offline right now. Your photos are safe, and this page keeps trying.</p>
+  <div class="line"></div>
+</main>`;
+
+function offlinePage(title) {
+  return page(title, OFFLINE_BODY, `<script>setTimeout(() => location.reload(), 30000);</script>`);
+}
+
+function checkingPage(title, publicId, target) {
+  return page(title, `<main>
+  <h1>${escapeHtml(title)}</h1>
+  <p>Opening your photos</p>
+  <div class="line"></div>
+</main>`, `<script>
   (function () {
     // docs/14: save the #g= token against *this* (the relay's) origin if present,
     // so "scan the QR again on the same phone" finds it even after the laptop's
@@ -202,11 +202,12 @@ function checkingPage(title, publicId, target, fragment) {
         location.replace(target + "/e/${publicId}" + hash);
       })
       .catch(function () {
-        document.body.innerHTML = ${JSON.stringify(offlinePage(title).match(/<body>([\s\S]*)<\/body>/)[1]).replace(/<\/script/gi, "<\\/script")};
+        document.body.innerHTML = ${JSON.stringify(OFFLINE_BODY)};
+        // A script inside innerHTML never runs, so the retry has to be started from here.
+        setTimeout(function () { location.reload(); }, 30000);
       });
   })();
-</script>
-</body></html>`;
+</script>`);
 }
 
 async function handleEventPage(publicId, env) {

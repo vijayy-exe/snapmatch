@@ -83,6 +83,48 @@ How to use: do tasks in order. Paste the prompt into Claude Code in the repo. Cl
 
 ---
 
+## Phase 1b: Matching accuracy and selfie flow (added 4 Dec 2026)
+From Vijay's phase 1 feedback. Spec: [docs/19-matching-accuracy-and-selfie-flow.md](docs/19-matching-accuracy-and-selfie-flow.md). Do these in order, before T10, so the family test in T10 measures the new matching. Aim to finish by 23 Dec; T22 can go first if you want the quick win.
+
+### T21 Audit matching and baseline
+> Read docs/19 and the current matching code. Check each cause C1 to C8 in docs/19 against the real code and note in docs/STATUS.md which apply. Write bench/label_photos.py (local HTML contact sheet to tick names per photo, writes labels.csv) and extend bench/accuracy_eval.py as in docs/19 "Measuring": it must import app.matching, sweep the settings given by flags, print precision, recall, F1 and wrong photos per guest, support --pick --min-precision, and write CSV plus an HTML page of false matches and misses. Run it on bench/data/small with the current code and put the baseline in docs/16 with machine and date. Do not change matching yet.
+
+**You**: build `bench/data/small/` (8 to 10 people with consent, 3 selfies each, their photos, lookalikes) and label it with label_photos.py.
+**Done when**: the baseline numbers are in docs/16 and you can see the false matches page.
+
+### T22 Photos on the same page after the selfie
+> Implement docs/19 "Guest flow after the selfie". After the selfie POST, save the token and location.replace to the relay URL with #g=<token> (LAN mode: /g#g=<token>), so the gallery opens with no tap. Never put the token in a path or query string. Remove the old link page. G4 no longer opens by itself: add a "Save link" button in the gallery header that opens G4, and a dismissible first visit banner. Back from the gallery must not resubmit. Tests with Playwright at 360 px: selfie lands on the gallery, token absent from every request path and query, Save link opens G4, back button behaviour.
+
+**Done when**: on your phone, selfie to photos with no extra tap, and Save link works from the header.
+
+### T23 Face quality fields and filters
+> Implement docs/19 Fix 1. Alembic migration adding faces.height_px, faces.det_score, faces.sharpness. Use detector.run to get scores. Share the sharpness function with the selfie check. Add settings SNAP_MIN_FACE_PX, SNAP_MIN_DET_SCORE, SNAP_MIN_FACE_SHARPNESS; filtered faces stay in the table but never match. Add a command that rescans existing photos to fill the new fields without duplicating faces. Rerun accuracy_eval.py and add the result next to the baseline.
+
+**Done when**: rescan works on your event and the eval shows the effect of the min face filter.
+
+### T24 Selfie anchor from several frames
+> Implement docs/19 Fix 2. On HTTPS use getUserMedia with a live preview, take 3 frames after the tap, resize each to 1280 px JPEG 0.85, send all in one POST. On plain HTTP or when the camera is refused, fall back to the file input. Server checks each frame, drops failures, needs one good frame, computes vectors with SNAP_SELFIE_JITTERS and stores the mean. Frames stay in memory only. Measure selfie time on the Mac with jitters 1, 5, 10 and record it in docs/16. Tests: mixed good and bad frames, all bad frames, fallback path, nothing written to disk (extend tests/test_privacy.py).
+
+**Done when**: selfie still returns within the docs/16 B3 pass line and the eval improves or holds.
+
+### T25 Matching v2: anchors, negatives, margin, bands
+> Implement docs/19 Fixes 3, 4 and 5. Add guest_vectors (selfie, confirmed, negative) and move the selfie vector there with a migration. Guest to face distance is the min over anchors; reject a face nearer a negative. Each face goes only to its nearest guest when the gap to the second nearest is at least SNAP_MATCH_MARGIN, otherwise it is a maybe; each guest matches at most one face per photo. Add matches.band (strong, maybe) and matches.confirmed; only strong or confirmed show in the gallery and the feed. Per event strict_threshold and maybe_threshold. "Not me" adds a negative and reruns that guest. Delete my data, Reset my link and purge remove guest_vectors. Keep matching a new photo against all guests fast: measure with bench_search.py and note it in docs/16. Tests for each rule, including two siblings and a late arriving guest who takes a face.
+
+**Done when**: all tests pass and the eval shows fewer wrong photos than the baseline.
+
+### T26 "Is this you?" confirm step
+> Implement docs/19 Fix 6 and the G3b screen and gallery card from docs/19 "Screens to add". API on the guest app only: GET candidates (up to 3, different photos, chosen as in docs/19) and POST a Me or Not me answer per face. Crops are made on the fly from the web variant, about 160 px, signed over face id, guest id and day, and served only for faces within maybe_threshold of this guest. Me adds a confirmed vector, Not me adds a negative, both rerun the guest. Not me on the nearest strict match offers Retake. Add the strings to en.json and ta.json. Tests: crop URL tampering, crop of a face outside the guest's candidates returns 404, answers change the gallery, skip works.
+
+**You**: decide the privacy rule in docs/19 Fix 6 before this task (recommended: crop only, as written).
+**Done when**: on your phone, confirming and rejecting faces changes the gallery straight away.
+
+### T27 Tune and set defaults
+> Run accuracy_eval.py on bench/data/small with --pick --min-precision 0.98. Set the defaults for strict_threshold, maybe_threshold, SNAP_MATCH_MARGIN, SNAP_MIN_FACE_PX, SNAP_MIN_DET_SCORE, SNAP_MIN_FACE_SHARPNESS and SNAP_SELFIE_JITTERS from the result, and the organiser limits for the two thresholds. Update CLAUDE.md "Matching facts" and the docs/16 table with the numbers, machine and date. If precision still misses the target, say so plainly and list the hard cases from the HTML page. Only if Vijay has approved docs/19 Fix 7: add SNAP_DETECTOR=cnn, fetch mmod_human_face_detector.dat in fetch_models.py, and compare it in the eval.
+
+**Done when**: defaults set from measured numbers and written down. T10 then reruns this on the bigger family set.
+
+---
+
 ## Phase 2: Product beta (Feb to Mar 2027)
 Prompts are short on purpose; refine them after the wedding.
 - **T12 Packaging**: PyInstaller one folder builds for macOS arm64 and Windows x64 on GitHub Actions, bundling models, cloudflared and fonts, plus THIRD_PARTY_NOTICES.txt and an install guide with the unsigned app steps (docs/15).

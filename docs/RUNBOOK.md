@@ -8,16 +8,17 @@ laptop (you, or the cousin at the help table), not just for Claude Code.
 
 1. Charge the laptop to 100%. Bring the charger.
 2. Confirm the event in the dashboard is **Live** (not Draft) and
-   `Guests_open` is on (`/dashboard/events/<id>/edit`, Basics section).
+   "New guests can join" is on (event settings). The event page lists anything
+   still to sort out: work through it until it says "Ready for guests".
 3. Confirm the poster and table cards are printed (`/dashboard/events/<id>/share`)
    -- print a couple of spares.
 4. Confirm `bench/data/`-style family test numbers from T10 are reflected in
-   the event's match strictness (`/dashboard/events/<id>/edit`, Advanced section)
+   the event's match strictness (`/dashboard/events/<id>/edit`, Matching section)
    -- do not leave it at the raw default without checking T10's result.
-5. Back up the database once: copy the whole data folder
-   (`~/Library/Application Support/SnapMatch` on this Mac) to a USB drive or
-   a second location. This is the "if the laptop dies" plan.
-6. Charge your own phone -- you'll use it to scan the QR and confirm
+5. Back up once: Settings, Backup, "Back up now", and keep the zip on a USB
+   drive. This is the "if the laptop dies" plan.
+6. Check there is at least 20 GB free (Health page).
+7. Charge your own phone -- you'll use it to scan the QR and confirm
    everything works end to end before guests arrive.
 
 ## Starting the app at the venue
@@ -55,6 +56,12 @@ laptop (you, or the cousin at the help table), not just for Claude Code.
 - A guest saying "it's stuck on Finding you" for more than ~15 seconds
   usually means a big photo backlog -- check the dashboard's processing
   panel for the pending count and ETA.
+
+- If guests may add photos, the event page shows a count on "From guests".
+  Nobody else sees those photos until you approve them there.
+- Someone has another guest's link: the guest opens the menu in their gallery
+  and taps "Get a new link". If links have spread widely, use "Replace all
+  links" at the bottom of the Guests page. Everyone then takes a selfie again.
 
 ## If the tunnel fails
 
@@ -102,9 +109,11 @@ The dashboard's link-health dot will go **Offline** or stay **Starting**.
 
 ## If the venue has no internet (LAN mode)
 
-1. Go to `/dashboard/settings`, choose **Local Wi-Fi only**, enter the
+1. Go to `/dashboard/settings`, choose **This Wi-Fi only**, enter the
    venue Wi-Fi name and password (or your own phone's hotspot details if
-   you're using a hotspot), save.
+   you're using a hotspot), save. The first time, the Mac may ask whether to
+   accept incoming connections: choose **Allow**, or no phone can connect.
+   Try this once at home before the day.
 2. Go back to the event's dashboard page -- it now shows two QRs: one to
    join the Wi-Fi, one to open the event. Print or display both.
 3. Tell guests explicitly to join the Wi-Fi first, then scan the second QR.
@@ -114,7 +123,7 @@ The dashboard's link-health dot will go **Offline** or stay **Starting**.
    Once you're back on Mode A (internet via relay) later -- e.g. at home
    after the event -- the same guest tokens work again through that link,
    as long as a relay is deployed.
-5. Switch back to **Internet via relay** in Settings once you have internet
+5. Switch back to **Over the internet** in Settings once you have internet
    again (e.g. back home), so the gallery keeps working for guests viewing
    later from their own homes.
 

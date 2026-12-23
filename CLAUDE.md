@@ -5,7 +5,7 @@ SnapMatch: a desktop app an organiser runs on their own laptop for an event. Gue
 
 **Current goal**: wedding ready for Vijay's sister's wedding on 27 January 2027 (code freeze 20 Jan), running from source on Vijay's Mac. Then a packaged product for other organisers.
 
-Read first: `docs/11-product-v2.md` (architecture), `docs/13-screens.md`, `docs/14-guest-delivery.md`, `docs/16-performance-test-plan.md`. Task list: `BUILD_PLAN.md`. Docs 11 to 18 win over docs 01 to 10 where they conflict.
+Read first: `docs/11-product-v2.md` (architecture), `docs/13-screens.md`, `docs/14-guest-delivery.md`, `docs/16-performance-test-plan.md`. Task list: `BUILD_PLAN.md`. Docs 11 to 19 win over docs 01 to 10 where they conflict.
 
 ## Hard rules
 1. **Zero cost.** No paid services, APIs or tiers. Allowed free: dlib, SQLite, local disk, Cloudflare quick tunnel, Cloudflare Workers free plan (relay), GitHub and GitHub Actions free, the organiser's own SMTP. Ask Vijay before adding any external service.
@@ -30,13 +30,14 @@ app/faces.py       FaceEngine (dlib), vector helpers
 app/pool.py        face process pool, selfie priority
 app/matching.py    matching, queue loop, purge
 app/tunnel.py      cloudflared manager, relay registration
+app/lanserver.py   second guest listener on the Wi-Fi address, only in LAN mode
 app/storage.py     photo files per event: original, web (1600), thumb (400)
 app/i18n/          en.json, ta.json
 app/templates/     pages and components/ macros
 app/static/        css/tokens.css, css/app.css, fonts/, icons.svg, js/, vendor/
 relay/             Cloudflare Worker
 bench/             benchmarks from docs/16 (data/ and results/ gitignored)
-scripts/           fetch_models.py, fetch_cloudflared.py, screenshots.py
+scripts/           fetch_models.py, fetch_cloudflared.py, screenshots.py (every screen, made-up data)
 tests/
 docs/
 ```
