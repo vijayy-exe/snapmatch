@@ -323,3 +323,18 @@ def test_g2_works_on_slow_3g(db, live_guest_server, browser):
         assert time.time() - t0 < 60
     finally:
         ctx.close()
+
+
+def test_private_mode_where_storage_refuses_writes_still_reaches_the_gallery(db, live_guest_server, page):
+    """Older Safari private tabs throw on every localStorage write. The selfie still leads to
+    the gallery, and the gallery shows photos from the link alone."""
+    page.add_init_script("""
+      Storage.prototype.setItem = function () { throw new DOMException("QuotaExceededError", "QuotaExceededError"); };
+    """)
+    url = _event_url(db, live_guest_server)
+    page.goto(url, wait_until="networkidle")
+    _accept_consent_and_start(page)
+    _submit_image_bytes(page, (FIXTURES / "obama2.jpg").read_bytes())
+    page.wait_for_url("**/g#g=*", timeout=20000)
+    page.wait_for_selector("#galleryRoot:not([hidden]), #galleryGone:not([hidden])", timeout=15000)
+    assert page.locator("#galleryRoot").is_visible()
