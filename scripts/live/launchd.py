@@ -37,7 +37,13 @@ def jobs() -> dict[str, list[str]]:
         "app": sup + ["--name", "app", "--health", f"http://127.0.0.1:{GUEST_PORT}/healthz",
                       "--", PY, "-m", "app.run"],
         "tunnels": sup + ["--name", "tunnels", "--", PY, "-m", "app.tunnels"],
+        # A verified backup every 6 hours (status.sh wants one under 24 hours old). Runs at the
+        # next wake if the Mac was asleep. Safe while the app runs: sqlite's backup API.
+        "backup": [PY, str(LIVE / "scripts" / "live" / "snapmatch.py"), "backup"],
     }
+
+
+BACKUP_TIMES = [{"Hour": h, "Minute": 30} for h in (3, 9, 15, 21)]
 
 
 def plist_for(name: str, args: list[str]) -> dict:
@@ -58,6 +64,18 @@ def plist_for(name: str, args: list[str]) -> dict:
         env["SNAP_START_TUNNEL"] = os.environ.get("SNAP_APP_START_TUNNEL", "0")
         if env["SNAP_START_TUNNEL"] == "0":
             env["SNAP_EXTERNAL_TUNNELS"] = "1"
+    if name == "backup":
+        return {
+            "Label": PREFIX + name,
+            "ProgramArguments": args,
+            "WorkingDirectory": str(LIVE),
+            "EnvironmentVariables": env,
+            "RunAtLoad": False,
+            "StartCalendarInterval": BACKUP_TIMES,
+            "ProcessType": "Background",
+            "StandardOutPath": str(LOGS / "backup.log"),
+            "StandardErrorPath": str(LOGS / "backup.log"),
+        }
     return {
         "Label": PREFIX + name,
         "ProgramArguments": args,

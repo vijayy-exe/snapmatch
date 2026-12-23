@@ -152,6 +152,9 @@ def check_processes() -> bool:
                              capture_output=True, text=True).stdout
         running = "state = running" in out
         ok &= check(running, f"{name} job is running under launchd", "run scripts/live/start.sh")
+    loaded = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.snapmatch.backup"],
+                            capture_output=True, text=True).returncode == 0
+    ok &= check(loaded, "automatic backup every 6 hours is set up", "run scripts/live/start.sh")
     st, body = get(GUEST + "/healthz")
     ok &= check(st == 200, "guest app answers on 127.0.0.1:8000",
                 "wait a minute (it restarts by itself), then see ~/Library/Logs/SnapMatch/app.log")
@@ -252,6 +255,9 @@ def start() -> None:
         launchd.install(missing)
     else:
         print("Already running: not starting a second copy.")
+    if subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.snapmatch.backup"],
+                      capture_output=True).returncode != 0:
+        launchd.install(["backup"])
     print("Waiting for the app and the internet address (up to 3 minutes)...")
     deadline = time.time() + 180
     while time.time() < deadline:
