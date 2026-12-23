@@ -56,7 +56,7 @@ def time_until(pred, start: float, timeout: float, step: float = 0.5) -> float |
 def run_app() -> dict:
     s = wait_ready()
     url_before = s["main_url"]
-    child = json.loads((testcopy.TEST / "data" / "run" / "app.json").read_text())["child_pid"]
+    child = json.loads((testcopy.TEST / "data" / "run" / "app.supervisor.json").read_text())["child_pid"]
     t0 = time.time()
     os.kill(child, signal.SIGKILL)
     time.sleep(0.3)

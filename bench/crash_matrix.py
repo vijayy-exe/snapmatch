@@ -113,7 +113,7 @@ def make_photos(folder: Path, n: int, seed: int) -> None:
 
 
 def app_child() -> int:
-    return json.loads((DATA / "run" / "app.json").read_text())["child_pid"]
+    return json.loads((DATA / "run" / "app.supervisor.json").read_text())["child_pid"]
 
 
 def wait_health(timeout: float = 180) -> float | None:

@@ -98,7 +98,7 @@ def test_leftover_child_from_a_killed_supervisor_is_stopped(sup_env):
                               start_new_session=True)
     sup = supervise.Supervisor("orph", [sys.executable, "-c", "import time; time.sleep(60)", marker], None)
     import json
-    (supervise.run_dir() / "orph.json").write_text(json.dumps({"child_pid": orphan.pid}))
+    supervise.state_path("orph").write_text(json.dumps({"child_pid": orphan.pid}))
     sup.kill_leftover_child()
     assert orphan.wait(10) is not None
 
@@ -130,3 +130,9 @@ def test_open_files_limit_is_raised_for_children():
         assert int(child) == got
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_supervisor_state_never_overwrites_the_tunnels_status():
+    from app import supervise, tunnels
+    assert supervise.state_path("tunnels").name != tunnels.STATUS_NAME
+    assert supervise.state_path("app").name != tunnels.STATUS_NAME

@@ -59,6 +59,12 @@ def run_dir() -> Path:
     return d
 
 
+def state_path(name: str) -> Path:
+    """<name>.supervisor.json. Not <name>.json: the tunnels process writes run/tunnels.json
+    itself, and the two overwrote each other (found 24 Dec 2026)."""
+    return run_dir() / f"{name}.supervisor.json"
+
+
 def log_dir() -> Path:
     d = Path(os.environ.get("SNAP_LOG_DIR", str(Path.home() / "Library" / "Logs" / "SnapMatch")))
     d.mkdir(parents=True, exist_ok=True)
@@ -142,7 +148,7 @@ class Supervisor:
                 "child_pid": self.child.pid if self.child and self.child.poll() is None else None,
                 "restarts": self.restarts, "last_exit": self.last_exit,
                 "supervisor_started": self.started_at, "updated": time.time(), **extra}
-        path = run_dir() / f"{self.name}.json"
+        path = state_path(self.name)
         tmp = path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(data))
         os.replace(tmp, path)
@@ -207,7 +213,7 @@ class Supervisor:
         """A supervisor killed with SIGKILL leaves its child running (own session) and
         holding the ports. The lock is ours now, so any child the last one recorded is
         an orphan: stop it before starting a new one."""
-        path = run_dir() / f"{self.name}.json"
+        path = state_path(self.name)
         try:
             pid = int(json.loads(path.read_text()).get("child_pid") or 0)
         except (OSError, ValueError):
