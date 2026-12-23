@@ -16,7 +16,12 @@ ever generated against a stale port.
 """
 from __future__ import annotations
 
+import os
 import socket
+
+
+class PortBusy(RuntimeError):
+    pass
 
 
 def is_free(host: str, port: int) -> bool:
@@ -36,6 +41,11 @@ def pick_port(host: str, preferred: int, avoid: int | None = None) -> int:
     out rather than risk the guest and admin server fighting over one port."""
     if preferred != avoid and is_free(host, preferred):
         return preferred
+    if os.environ.get("SNAP_STRICT_PORTS") == "1":
+        # Live install (launchd): the tunnels and the relay point at this exact port, so
+        # moving to another one would leave every guest on an error page. Fail loudly and
+        # let the supervisor retry once the old copy has let go of the port.
+        raise PortBusy(f"port {preferred} on {host} is in use; not moving to another port")
     for _ in range(5):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind((host, 0))

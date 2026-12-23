@@ -55,3 +55,21 @@ def test_pick_port_never_returns_the_port_to_avoid():
     admin_port = ports.pick_port("127.0.0.1", _free_port())
     guest_port = ports.pick_port("127.0.0.1", admin_port, avoid=admin_port)
     assert guest_port != admin_port
+
+
+def test_strict_ports_refuses_to_move(monkeypatch):
+    """Live install: the tunnels point at a fixed port, so a busy port must fail, not move."""
+    import socket as _s
+
+    import pytest as _pytest
+
+    from app import ports
+    with _s.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        held.listen()
+        busy = held.getsockname()[1]
+        monkeypatch.setenv("SNAP_STRICT_PORTS", "1")
+        with _pytest.raises(ports.PortBusy):
+            ports.pick_port("127.0.0.1", busy)
+        monkeypatch.delenv("SNAP_STRICT_PORTS")
+        assert ports.pick_port("127.0.0.1", busy) != busy

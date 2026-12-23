@@ -1,0 +1,141 @@
+"""Install, remove or show SnapMatch's launchd jobs (macOS), for the live copy.
+
+    python scripts/live/launchd.py install [JOB...]    write plists and start them
+    python scripts/live/launchd.py uninstall [JOB...]  stop them and remove the plists
+    python scripts/live/launchd.py status
+    python scripts/live/launchd.py print JOB           show the plist, start nothing
+
+Jobs run from the live copy (~/SnapMatchLive/current, see deploy.sh), never from
+~/Documents: macOS can deny launchd jobs access to Documents, Desktop and Downloads.
+launchd loads no shell profile, so every path is absolute and the environment is set here.
+Each job runs app.supervise, which keeps one copy, restarts with growing delays and
+rotates the logs in ~/Library/Logs/SnapMatch/.
+"""
+from __future__ import annotations
+
+import os
+import plistlib
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+LIVE = Path(os.environ.get("SNAP_LIVE_DIR", HOME / "SnapMatchLive" / "current"))
+AGENTS = HOME / "Library" / "LaunchAgents"
+LOGS = HOME / "Library" / "Logs" / "SnapMatch"
+DATA = Path(os.environ.get("SNAP_DATA_DIR", HOME / "Library" / "Application Support" / "SnapMatch"))
+PY = str(LIVE / ".venv" / "bin" / "python")
+GUEST_PORT = os.environ.get("SNAP_GUEST_PORT", "8000")
+
+PREFIX = "com.snapmatch."
+
+
+def jobs() -> dict[str, list[str]]:
+    sup = [PY, "-m", "app.supervise"]
+    return {
+        "app": sup + ["--name", "app", "--health", f"http://127.0.0.1:{GUEST_PORT}/healthz",
+                      "--", PY, "-m", "app.run"],
+        "tunnels": sup + ["--name", "tunnels", "--", PY, "-m", "app.tunnels"],
+    }
+
+
+def plist_for(name: str, args: list[str]) -> dict:
+    env = {
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "HOME": str(HOME),
+        "LANG": "en_US.UTF-8",
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SNAP_DATA_DIR": str(DATA),
+        "SNAP_LOG_DIR": str(LOGS),
+        "SNAP_OPEN_BROWSER": "0",
+        # The app must keep its port: the tunnels point at it and do not follow a change.
+        "SNAP_STRICT_PORTS": "1",
+    }
+    if name == "app":
+        # Tunnels run in their own job, so an app restart keeps the same public address.
+        env["SNAP_START_TUNNEL"] = os.environ.get("SNAP_APP_START_TUNNEL", "0")
+    return {
+        "Label": PREFIX + name,
+        "ProgramArguments": args,
+        "WorkingDirectory": str(LIVE),
+        "EnvironmentVariables": env,
+        "RunAtLoad": True,
+        # Restart only if the supervisor itself dies; it exits 0 on a deliberate stop.
+        "KeepAlive": {"SuccessfulExit": False},
+        "ThrottleInterval": 10,
+        "ProcessType": "Interactive",
+        # Only the supervisor's own last words land here; the app log is rotated by it.
+        "StandardOutPath": str(LOGS / f"launchd-{name}.log"),
+        "StandardErrorPath": str(LOGS / f"launchd-{name}.log"),
+    }
+
+
+def _uid() -> str:
+    return str(os.getuid())
+
+
+def _launchctl(*args: str, check: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(["launchctl", *args], capture_output=True, text=True, check=check)
+
+
+def install(names: list[str]) -> None:
+    if not Path(PY).exists():
+        sys.exit(f"{PY} not found: run scripts/live/deploy.sh first")
+    AGENTS.mkdir(parents=True, exist_ok=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        label = PREFIX + name
+        path = AGENTS / f"{label}.plist"
+        with open(path, "wb") as fh:
+            plistlib.dump(plist_for(name, jobs()[name]), fh)
+        _launchctl("bootout", f"gui/{_uid()}/{label}")
+        r = _launchctl("bootstrap", f"gui/{_uid()}", str(path))
+        print(f"{label}: {'started' if r.returncode == 0 else 'FAILED ' + r.stderr.strip()}")
+
+
+def uninstall(names: list[str]) -> None:
+    for name in names:
+        label = PREFIX + name
+        _launchctl("bootout", f"gui/{_uid()}/{label}")
+        (AGENTS / f"{label}.plist").unlink(missing_ok=True)
+        print(f"{label}: stopped and removed")
+
+
+def status() -> None:
+    for name in jobs():
+        label = PREFIX + name
+        r = _launchctl("print", f"gui/{_uid()}/{label}")
+        if r.returncode != 0:
+            print(f"{label}: not loaded")
+            continue
+        fields = {}
+        for line in r.stdout.splitlines():
+            line = line.strip()
+            for key in ("state = ", "pid = ", "last exit code = ", "runs = "):
+                if line.startswith(key):
+                    fields.setdefault(key.split(" =")[0], line.split("= ", 1)[1])
+        print(f"{label}: " + ", ".join(f"{k} {v}" for k, v in fields.items()))
+
+
+def main(argv: list[str]) -> None:
+    if not argv:
+        sys.exit(__doc__)
+    cmd, names = argv[0], argv[1:] or list(jobs())
+    unknown = set(names) - set(jobs())
+    if unknown and cmd != "print":
+        sys.exit(f"unknown job(s): {', '.join(sorted(unknown))}")
+    if cmd == "install":
+        install(names)
+    elif cmd == "uninstall":
+        uninstall(names)
+    elif cmd == "status":
+        status()
+    elif cmd == "print":
+        sys.stdout.write(plistlib.dumps(plist_for(names[0], jobs()[names[0]])).decode())
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

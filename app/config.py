@@ -178,6 +178,12 @@ class Settings:
         self.worker_interval = float(_env("SNAP_WORKER_INTERVAL", "2"))
         self.notify_debounce_seconds = int(_env("SNAP_NOTIFY_DEBOUNCE", "600"))
         self.default_retention_days = int(_env("SNAP_RETENTION_DAYS", "30"))
+        # Off unless set to 1. When off, nothing deletes events on its own: an expired event
+        # is only reported (dashboard, `python -m app.tools.purge`). With the app restarted
+        # automatically by launchd, an automatic purge could run at 3 am with nobody there to
+        # see the warning (decided 24 Dec 2026: never delete events, guests or photos
+        # without the organiser asking for it).
+        self.auto_purge = _env("SNAP_AUTO_PURGE", "0") == "1"
         # Internet access (docs/15): a deployed relay Worker's URL, e.g.
         # https://snapmatch-relay.<account>.workers.dev. Empty = no relay -- the
         # tunnel's own (changing) trycloudflare.com address is used directly.
