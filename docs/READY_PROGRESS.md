@@ -76,7 +76,36 @@ questions. After a compaction or new session: reread the brief and this file fir
 
 ## Found, to fix later
 - Disk: 19 GB free. 3,000 wedding photos need about 26 GB with backups. Vijay must free space.
+## Step 3 result (commit ba23b1d), test copy, evidence/step3/crash_matrix.jsonl
+- Kill -9 app at 30 of 120 photos imported: back in 9.1 s; import pressed again: 90 saved,
+  30 duplicates, 120 rows once each, all processed, integrity ok, 0 missing files, 0 temp files.
+  One photo folder without a row (written just before the kill): harmless, not deleted.
+- Kill a face worker 3 times during 80 photos: all 200 done, 0 failed, integrity ok.
+- Kill both cloudflared: guests back in 62.2 s (new addresses, relay updated).
+- Disk image 120 MB, guard 40 MB: import stopped with disk_full after 150, integrity ok, no
+  half-written files.
+- Found live: tunnels process leaked a database file per relay check and stopped after
+  7 minutes ("Too many open files", launchd limit 256). Fixed (2409dfd), test fails on old
+  code; open files then flat at 64 for 20 minutes (evidence/step2/tunnels-fd-watch.txt).
+  Supervisor now raises the limit to 8192 (8197fb8). Supervisor state renamed so it no longer
+  overwrites tunnels.json (31132ea).
+- Dashboard checklist: keep-until warning added (battery, internet and disk were there).
+
+## Step 5-7 results
+- IPv4: relay and tunnel 200. IPv6: both publish AAAA records, but this Mac has no IPv6, so
+  NOT proven (evidence/step5/ipv4-ipv6.txt).
+- Wi-Fi blocking tunnels: relay page and gallery say to try mobile data (relay 14d80193).
+  LAN fallback QR: existing "This Wi-Fi only" mode (old runbook section).
+- Load through a real tunnel, one source address (evidence/step6): 30 guests 0 errors;
+  100 guests 0 errors, p95 305 ms; 200 guests 0 errors, p95 206 ms, selfie p95 1.9 s. Needed
+  the per-address selfie limit 120 -> 600 per 10 min (49bbc8b).
+- Privacy: nothing listens on the Wi-Fi address; 47 organiser routes x2 methods x2 public
+  addresses = 188 requests, all 404/405; FastAPI /docs and /openapi.json were public on the
+  guest app, now off (1a12c2c); 9 secrets searched in 2.8 MB of logs: none found.
+- Accuracy harness runs end to end (smoke test); real numbers need Vijay's family photos (T10).
+
 ## Current step / next action
-1. Finish the 20 outside rounds on the new live setup (`evidence/step2/outside-20-after-switch.txt`).
-2. Deploy 2c65003 to live (HEIC) with one app restart, re-check status, send "Ready to scan".
-3. Step 3 crash matrix on the test copy, then steps 4-8.
+1. 3-hour soak running in its own process (pid in `pgrep -fl soak_live`), until about 07:35.
+   Then `python bench/soak_live.py --summary`.
+2. check-host.net API returned 502 from 04:20; retry the 20 outside rounds when it is back.
+3. Final status.sh, final report.

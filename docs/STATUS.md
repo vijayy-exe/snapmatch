@@ -1,5 +1,26 @@
 # Status (T0 audit, 30 Nov 2026; updated after T1, T2, T3, T4, T5, T6, T7, T8, T9, T10/T11, T8 relay deploy, phase 1 upgrade part 1)
 
+## Made dependable for real events -- 24 Dec 2026 (overnight, branch `upgrade/wedding-ready`)
+
+Running on Vijay's Mac from a fixed copy (`~/SnapMatchLive/current`, `scripts/live/deploy.sh`)
+under launchd: job `app` (guest + organiser apps) and job `tunnels` (two quick tunnels, main
+and a warm spare, both known to the relay). One command: `scripts/live/status.sh`
+(`start.sh`, `stop.sh`, `backup.sh`). Runbook: `docs/RUNBOOK.md`. Live log of the work and
+every measurement: `docs/READY_PROGRESS.md`; evidence in `evidence/` (not in git).
+
+Measured: app killed, guests back in 6-11 s (5 runs); main tunnel killed, guests on the spare
+in 9-11 s (5 runs); both tunnels killed, 62 s; 100 guests through a real tunnel, 0 errors,
+p95 305 ms; 200 guests, 0 errors, p95 206 ms; outside checks from India, Singapore and Germany
+20/20 (twice). Automatic deletion of expired events is off; deletion is by hand only.
+Fixed on the way: relay offline page never retried on older iPhones, no restart backoff
+reset, open-file leak in the tunnels process, launchd's 256 open-file limit, public API
+docs, cache headers, iPhone HEIC photos unreadable, colour fallbacks for older phones,
+per-address selfie limit too low for one venue Wi-Fi.
+Not proven: IPv6 (this Mac has none), real phones on real mobile networks
+(`docs/22-real-phone-checklist.md`), matching accuracy on family photos (T10), Tamil
+wording (`docs/21-tamil-text-check.md`).
+
+
 ## Wedding-ready upgrade: reliability, guest photos, full redesign -- 23 Dec 2026
 
 Branch `upgrade/wedding-ready`. The code before it is tagged `before-upgrade-2026-12-23`.
