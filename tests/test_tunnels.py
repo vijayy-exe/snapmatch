@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
 
 import pytest
@@ -230,3 +232,35 @@ def test_dashboard_says_ready_to_scan_only_when_fresh(monkeypatch, tmp_path, adm
     with SessionLocal() as db:
         h = admin_mod.link_health(db)
     assert h["label"] == "Not ready" and "internet is down" in h["help"]
+
+
+def test_relay_reads_do_not_leak_open_files(db):
+    """24 Dec 2026, live: "with sqlite3.connect()" never closed the file, and after 7
+    minutes the tunnels process hit "Too many open files" and stopped checking."""
+    from app.tunnels import Relay
+    from .conftest import make_event
+
+    make_event(db, status="live")
+    relay = Relay()
+    relay.live_events()
+    before = len(os.listdir("/dev/fd"))
+    for _ in range(300):
+        relay.live_events()
+        relay.credentials()
+    assert len(os.listdir("/dev/fd")) <= before + 2
+
+
+def test_tunnels_loop_exits_when_stuck(monkeypatch):
+    from app import tunnels as T
+    t = T.Tunnels.__new__(T.Tunnels)
+    t.stopping = threading.Event()
+    t.slots = {}
+    monkeypatch.setattr(T, "CHECK_INTERVAL", 0)
+    monkeypatch.setattr(t, "stop_leftovers", lambda: None, raising=False)
+    monkeypatch.setattr(T, "cloudflared_path", lambda: "/bin/true")
+
+    def boom():
+        raise OSError(24, "Too many open files")
+    monkeypatch.setattr(t, "step", boom, raising=False)
+    with pytest.raises(SystemExit):
+        t.run()

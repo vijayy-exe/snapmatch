@@ -14,6 +14,8 @@ data folder is ~/SnapMatchTest.
 """
 from __future__ import annotations
 
+from contextlib import closing
+
 import hashlib
 import io
 import json
@@ -70,12 +72,12 @@ def ro() -> sqlite3.Connection:
 
 
 def event_id() -> int:
-    with ro() as c:
+    with closing(ro()) as c:
         return c.execute("select id from events where public_id=?", (EVENT_PUBLIC,)).fetchone()[0]
 
 
 def counts(eid: int) -> dict:
-    with ro() as c:
+    with closing(ro()) as c:
         rows = c.execute("select storage_key, status, sha1 from photos where event_id=?", (eid,)).fetchall()
         integrity = c.execute("pragma integrity_check").fetchone()[0]
     keys = {r[0] for r in rows}
@@ -289,7 +291,7 @@ print(json.dumps({{"result": r}}))
             line = [ln for ln in out.stdout.splitlines() if ln.startswith("{")]
             result = json.loads(line[-1])["result"] if line else {"stderr": out.stderr[-500:]}
             db = mount / "data" / "snapmatch.db"
-            with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as c:
+            with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as c:
                 integrity = c.execute("pragma integrity_check").fetchone()[0]
                 rows = c.execute("select count(*) from photos").fetchone()[0]
                 keys = [r[0] for r in c.execute("select storage_key from photos")]

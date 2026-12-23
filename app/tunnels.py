@@ -22,6 +22,9 @@ writes a day). It reads the database read only: the app stays the only writer.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import json
 import logging
 import os
@@ -40,6 +43,7 @@ from .tunnel import TUNNEL_URL_RE, USER_AGENT, _ssl_context, cloudflared_path, s
 
 log = logging.getLogger("snapmatch.tunnels")
 
+MAX_ERRORS_IN_A_ROW = 12
 CHECK_INTERVAL = float(os.environ.get("SNAP_TUNNEL_CHECK_INTERVAL", "5"))
 WARM_PASSES = 3            # checks in a row before an address is offered to phones
 FAIL_BEFORE_SWITCH = 3     # main failures in a row before switching (15 s at 5 s)
@@ -179,10 +183,17 @@ class Relay:
         self.last_ok: float | None = None
 
     @staticmethod
-    def _db() -> sqlite3.Connection:
+    @contextmanager
+    def _db() -> Iterator[sqlite3.Connection]:
+        # A plain "with sqlite3.connect()" only ends the transaction, it does not close the
+        # file: the live tunnels process ran out of open files after 7 minutes (24 Dec 2026)
+        # and stopped checking. Close every time.
         path = settings.database_url.removeprefix("sqlite:///")
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
-        return conn
+        try:
+            yield conn
+        finally:
+            conn.close()
 
     def live_events(self) -> list[tuple[str, str]]:
         with self._db() as conn:
@@ -397,12 +408,20 @@ class Tunnels:
         config = Path.home() / ".cloudflared" / "config.yaml"
         if config.exists():
             log.warning("%s exists: quick tunnels do not start while it is there", config)
+        errors_in_a_row = 0
         try:
             while not self.stopping.is_set():
                 try:
                     self.step()
+                    errors_in_a_row = 0
                 except Exception:  # noqa: BLE001
-                    log.exception("tunnels loop error")
+                    errors_in_a_row += 1
+                    log.exception("tunnels loop error (%d in a row)", errors_in_a_row)
+                    if errors_in_a_row >= MAX_ERRORS_IN_A_ROW:
+                        # Stuck (24 Dec 2026: out of open files): exit so the supervisor
+                        # starts a clean process, rather than run on blind.
+                        log.error("tunnels loop keeps failing: exiting so the supervisor restarts it")
+                        raise SystemExit(1)
                 self.stopping.wait(CHECK_INTERVAL)
         finally:
             for slot in self.slots.values():

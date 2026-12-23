@@ -11,6 +11,8 @@ secret, token or admin address beyond 127.0.0.1.
 """
 from __future__ import annotations
 
+from contextlib import closing
+
 import json
 import os
 import shutil
@@ -93,7 +95,7 @@ def backup() -> bool:
     src.close()
     ok = out.execute("pragma integrity_check").fetchone()[0] == "ok"
     counts = {}
-    with ro_db() as live:
+    with closing(ro_db()) as live:
         for t in ("events", "photos", "faces", "guests", "matches"):
             counts[t] = (live.execute(f"select count(*) from {t}").fetchone()[0],
                          out.execute(f"select count(*) from {t}").fetchone()[0])
@@ -183,7 +185,7 @@ def check_tunnels() -> bool:
 
 def check_public_qr() -> bool:
     from app.publiccheck import check_once  # live copy's own code
-    with ro_db() as db:
+    with closing(ro_db()) as db:
         events = db.execute("select public_id, name from events where status = 'live'").fetchall()
     ok = True
     for public_id, name in events:
