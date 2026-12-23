@@ -17,3 +17,6 @@ relay/.wrangler/
 relay/dist/
 /build/
 /dist/
+
+# Run evidence (may hold screenshots, logs, timings); kept local
+evidence/

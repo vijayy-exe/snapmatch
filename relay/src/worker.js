@@ -13,10 +13,7 @@
  *   ratelimit:install:<ip>      -> count (expiring)
  */
 
-const TARGET_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/;
-const MAX_TS_AGE_SECONDS = 5 * 60;
-const INSTALL_RATE_LIMIT = 10; // per IP per hour -- installs are rare, this just stops abuse
-const INSTALL_RATE_WINDOW_SECONDS = 60 * 60;
+import { hmacHex, TARGET_RE, MAX_TS_AGE_SECONDS, INSTALL_RATE_LIMIT, INSTALL_RATE_WINDOW_SECONDS } from "./lib.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -24,14 +21,6 @@ function json(data, status = 200) {
 
 function html(body, status = 200) {
   return new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
-}
-
-async function hmacHex(secret, bodyText) {
-  const key = await crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(bodyText));
-  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function timingSafeEqual(a, b) {
@@ -233,4 +222,3 @@ export default {
   },
 };
 
-export { hmacHex, TARGET_RE, MAX_TS_AGE_SECONDS }; // exported for tests only

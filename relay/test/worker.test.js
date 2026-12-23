@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { env, SELF } from "cloudflare:test";
-import { hmacHex } from "../src/worker.js";
+import { hmacHex } from "../src/lib.js";
 
 async function install() {
   const res = await SELF.fetch("https://relay.test/api/install", { method: "POST" });
