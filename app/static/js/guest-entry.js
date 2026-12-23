@@ -270,6 +270,7 @@
     const slow = setTimeout(() => { text.textContent = t("g3_still_looking"); }, 10000);
     let body = {};
     let code = null;
+    let stalled = null;
     try {
       const form = new FormData();
       const blobs = photos.length > 1 ? photos : [await shrink(photos[0])];
@@ -277,12 +278,19 @@
       form.append("consent", "on");
       form.append("adult", "on");
       if (pinInput) form.append("pin", pin);
-      const res = await fetch(`/api/e/${EVENT.publicId}/selfie`, { method: "POST", body: form });
+      // A stalled connection (weak 4G) must not leave the guest on "Still looking" for ever.
+      // The search itself takes a few seconds; 60 s covers a slow upload too.
+      let ctl = null;
+      try { ctl = new AbortController(); } catch (e) { /* very old browser: no timeout */ }
+      stalled = setTimeout(() => { if (ctl) ctl.abort(); }, window.SNAP_SEND_TIMEOUT_MS || 60000);
+      const res = await fetch(`/api/e/${EVENT.publicId}/selfie`,
+        ctl ? { method: "POST", body: form, signal: ctl.signal } : { method: "POST", body: form });
       body = await res.json().catch(() => ({}));
       if (!res.ok) code = body.error || "generic";
     } catch (e) {
       code = "network";
     }
+    clearTimeout(stalled);
     clearTimeout(slow);
     sending = false;
     if (code === "network" && window.snapRelocate) {

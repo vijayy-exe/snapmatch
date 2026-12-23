@@ -268,3 +268,58 @@ def test_g2_camera_refused_falls_back_to_the_phones_camera_app(db, live_guest_se
     chooser.value.set_files(files=[{"name": "s.jpg", "mimeType": "image/jpeg",
                                     "buffer": (FIXTURES / "obama.jpg").read_bytes()}])
     page.wait_for_selector("#selfieActions:not([hidden])")
+
+
+def test_g2_dropped_upload_says_so_and_the_retry_works(db, live_guest_server, page):
+    """Weak 4G: the first send is cut off. The guest sees "Could not send", and sending
+    again (same selfie) reaches the gallery."""
+    url = _event_url(db, live_guest_server)
+    state = {"n": 0}
+
+    def cut_first(route):
+        state["n"] += 1
+        if state["n"] == 1:
+            route.abort("connectionreset")
+        else:
+            route.continue_()
+    page.route("**/api/e/*/selfie", cut_first)
+    page.goto(url, wait_until="networkidle")
+    _accept_consent_and_start(page)
+    data = (FIXTURES / "obama2.jpg").read_bytes()
+    _submit_image_bytes(page, data)
+    page.wait_for_selector("#selfieErrorBanner:not([hidden])", timeout=15000)
+    assert "Could not send" in page.inner_text("#selfieErrorBanner")
+    _submit_image_bytes(page, data)
+    page.wait_for_url("**/g#g=*", timeout=20000)
+    assert state["n"] == 2
+
+
+def test_g2_stalled_upload_gives_up_with_a_message(db, live_guest_server, page):
+    url = _event_url(db, live_guest_server)
+    page.add_init_script("window.SNAP_SEND_TIMEOUT_MS = 3000;")
+    page.route("**/api/e/*/selfie", lambda route: None)  # never answers
+    page.goto(url, wait_until="networkidle")
+    _accept_consent_and_start(page)
+    _submit_image_bytes(page, (FIXTURES / "obama2.jpg").read_bytes())
+    page.wait_for_selector("#selfieErrorBanner:not([hidden])", timeout=15000)
+    assert "Could not send" in page.inner_text("#selfieErrorBanner")
+
+
+def test_g2_works_on_slow_3g(db, live_guest_server, browser):
+    """About 400 kbit/s up, 400 ms latency (Chrome's "Slow 3G"): the selfie still gets through."""
+    ctx = browser.new_context(viewport={"width": 360, "height": 740})
+    page = ctx.new_page()
+    cdp = ctx.new_cdp_session(page)
+    cdp.send("Network.enable")
+    cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 400,
+             "downloadThroughput": 500 * 1024 / 8, "uploadThroughput": 400 * 1024 / 8})
+    try:
+        url = _event_url(db, live_guest_server)
+        t0 = time.time()
+        page.goto(url, wait_until="load", timeout=60000)
+        _accept_consent_and_start(page)
+        _submit_image_bytes(page, (FIXTURES / "obama2.jpg").read_bytes())
+        page.wait_for_url("**/g#g=*", timeout=60000)
+        assert time.time() - t0 < 60
+    finally:
+        ctx.close()
