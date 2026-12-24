@@ -496,3 +496,18 @@ def test_in_app_browser_gets_the_open_in_browser_hint(edge_url, live_event, tmp_
         page.goto(f"{edge_url}/e/{event.public_id}")
         page.wait_for_function("document.getElementById('selfieTip').textContent.includes('Open in browser')")
         browser.close()
+
+
+def test_a_rush_never_removes_other_guests_photos(edge_url, live_event, tmp_path):
+    """Jobs reconcile only their own guest: that must never remove anyone else's photos."""
+    event, mine, _ = live_event
+    link, first = _matched_guest(edge_url, event, tmp_path)
+    status, second, _ = selfie(edge_url, event.public_id, uuid.uuid4().hex)
+    link.state.queue = 5  # pretend a rush: no full passes
+    for _ in range(10):
+        if not link.take_job(event.id, event.public_id):
+            break
+    assert feed(edge_url, second["token"])[1]["ids"] == [mine.id]
+    assert feed(edge_url, first)[1]["ids"] == [mine.id]
+    items = feed(edge_url, first)[1]["items"]
+    assert http("GET", items[0]["thumb"] if items[0]["thumb"].startswith("http") else edge_url + items[0]["thumb"])[0] == 200

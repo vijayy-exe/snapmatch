@@ -162,6 +162,8 @@ class EdgeLink(threading.Thread):
         self._failures = 0
         self.parallel = max(1, pool.pool_sizes()[1])
         self.doorbells: dict[str, Doorbell] = {}
+        self._dirty: dict[int, set[int]] = {}   # event -> guests whose list changed by a job here
+        self._dirty_lock = threading.Lock()
         self.use_doorbell = True
 
     # ---------- loop ----------
@@ -216,7 +218,10 @@ class EdgeLink(threading.Thread):
             busy |= self.take_job(event_id, public_id)
             busy |= self.send_outbox(event_id, public_id)
             now = time.time()
-            if now - self._last_reconcile.get(event_id, 0) > RECONCILE_SECONDS or busy:
+            # A full pass (every guest) is slow with hundreds of guests, so in a rush it runs
+            # on the timer only; jobs reconcile just their own guests (take_job).
+            rush = self.state.queue > 0
+            if now - self._last_reconcile.get(event_id, 0) > RECONCILE_SECONDS or (busy and not rush):
                 busy |= self.reconcile(event_id, public_id)
                 self._last_reconcile[event_id] = now
         return busy
@@ -298,7 +303,10 @@ class EdgeLink(threading.Thread):
             with ThreadPoolExecutor(len(jobs), thread_name_prefix="edge-job") as ex:
                 list(ex.map(lambda j: self.handle_job(event_id, public_id, j, send=False), jobs))
         self.send_outbox(event_id, public_id)
-        self.reconcile(event_id, public_id)
+        with self._dirty_lock:
+            dirty = self._dirty.pop(event_id, set())
+        if dirty:
+            self.reconcile(event_id, public_id, only=dirty)
         return True
 
     def handle_job(self, event_id: int, public_id: str, job: dict, send: bool = True) -> None:
@@ -354,6 +362,8 @@ class EdgeLink(threading.Thread):
                 db.add(EdgeJob(job_id=job_id, event_id=event_id, guest_id=guest.id, state=state))
                 # The result, the guest and the outbox row: one transaction.
                 self._queue(db, event_id, "result", {"job": job_id, "state": state, "gid": guest.id})
+                with self._dirty_lock:
+                    self._dirty.setdefault(event_id, set()).add(guest.id)
                 db.commit()
         self.state.jobs_done += 1
         if send:
@@ -390,12 +400,15 @@ class EdgeLink(threading.Thread):
             return bool(rows)
 
     # ---------- photos and match lists ----------
-    def reconcile(self, event_id: int, public_id: str) -> bool:
+    def reconcile(self, event_id: int, public_id: str, only: set[int] | None = None) -> bool:
         """Bring the edge in line with this laptop: match lists, photos, old links, removals."""
         from .guest.app import visible_matches
         busy = False
         with SessionLocal() as db:
-            guests = db.scalars(select(Guest).where(Guest.event_id == event_id)).all()
+            q = select(Guest).where(Guest.event_id == event_id)
+            if only is not None:
+                q = q.where(Guest.id.in_(only))
+            guests = db.scalars(q).all()
             synced = {s.guest_id: s for s in db.scalars(select(EdgeGuestSync).where(EdgeGuestSync.event_id == event_id)).all()}
             edge_made = {j.guest_id for j in db.scalars(select(EdgeJob).where(EdgeJob.event_id == event_id)).all()}
             uploaded = {(u.photo_id, u.variant) for u in db.scalars(select(EdgeUpload).where(EdgeUpload.event_id == event_id)).all()}
@@ -454,7 +467,10 @@ class EdgeLink(threading.Thread):
                 if busy:
                     break
 
-            # Removed here: photos no guest needs any more, and guests that are gone.
+            # Removed here: photos no guest needs any more, and guests that are gone. Only on a
+            # full pass: a partial one sees only some guests and would remove everyone else's.
+            if only is not None:
+                return busy
             gone_photos = sorted({p for (p, _) in uploaded if p not in needed})
             live_ids = {g.id for g in guests}
             gone_guests = sorted(gid for gid in synced if gid not in live_ids)
