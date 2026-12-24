@@ -11,7 +11,9 @@ every measurement: `docs/READY_PROGRESS.md`; evidence in `evidence/` (not in git
 Measured: app killed, guests back in 6-11 s (5 runs); main tunnel killed, guests on the spare
 in 9-11 s (5 runs); both tunnels killed, 62 s; 100 guests through a real tunnel, 0 errors,
 p95 305 ms; 200 guests, 0 errors, p95 206 ms; outside checks from India, Singapore and Germany
-20/20 (twice). Automatic deletion of expired events is off; deletion is by hand only.
+20/20 (three times). 3-hour soak 04:37-07:37: live public check 167/168 (the miss
+was the planned Wi-Fi-off test), open files and memory flat, 0 restarts. Test copy beside it
+had 2 of 16 rounds with 17-22% client timeouts, cause not proven. Automatic deletion of expired events is off; deletion is by hand only.
 Fixed on the way: relay offline page never retried on older iPhones, no restart backoff
 reset, open-file leak in the tunnels process, launchd's 256 open-file limit, public API
 docs, cache headers, iPhone HEIC photos unreadable, colour fallbacks for older phones,

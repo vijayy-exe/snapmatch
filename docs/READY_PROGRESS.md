@@ -104,8 +104,20 @@ questions. After a compaction or new session: reread the brief and this file fir
   guest app, now off (1a12c2c); 9 secrets searched in 2.8 MB of logs: none found.
 - Accuracy harness runs end to end (smoke test); real numbers need Vijay's family photos (T10).
 
+## Step 8 result
+- 3-hour soak, 04:37-07:37 (evidence/step8/soak.jsonl, soak-summary.txt). Live: public check
+  of the test event every minute, 167 of 168 passed; the one failure was 04:46, the planned
+  Wi-Fi-off test. Open files flat (app 18-19, tunnels 33-35), memory flat (app peak 104 MB,
+  tunnels peak 116 MB), 0 restarts, 0 tunnel switches, disk 18.2 -> 17.9 GB.
+- Test copy beside it: 16 rounds of 30 guests + 20 photos. 11 rounds under 1% errors (p95
+  350-860 ms); round 1 4.3%, 16 2.6%, and rounds 10-11 (06:28, 06:40) 17-22%: requests
+  given up by the load client after 15 s, every answer the app did give was 200, and the
+  live app's own checks passed every minute through those rounds. Cause NOT proven (likely
+  the test tunnel or the home uplink under one-address load); the test tunnel never switched.
+- Outside checker back after the 502s: 20 of 20, 04:55-05:16, Germany/India/Singapore
+  (evidence/step2/outside-20-final.txt).
+- Final status.sh 07:40: READY TO SCAN, only WARN is 18 GB free (evidence/step8/final-status.txt).
+- Test copy brought down at 07:41.
+
 ## Current step / next action
-1. 3-hour soak running in its own process (pid in `pgrep -fl soak_live`), until about 07:35.
-   Then `python bench/soak_live.py --summary`.
-2. check-host.net API returned 502 from 04:20; retry the 20 outside rounds when it is back.
-3. Final status.sh, final report.
+Done. Left for Vijay: see "Only Vijay can do" in docs/RUNBOOK.md and the final report.
