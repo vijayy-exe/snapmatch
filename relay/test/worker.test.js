@@ -2,8 +2,14 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { env, SELF } from "cloudflare:test";
 import { hmacHex } from "../src/lib.js";
 
+// Storage is shared between tests since vitest 4, so each install comes from its own
+// address, so the per-address install limit does not trip.
+let installCount = 0;
 async function install() {
-  const res = await SELF.fetch("https://relay.test/api/install", { method: "POST" });
+  installCount += 1;
+  const res = await SELF.fetch("https://relay.test/api/install", {
+    method: "POST", headers: { "CF-Connecting-IP": `192.0.2.${installCount % 250}` },
+  });
   return res.json();
 }
 
