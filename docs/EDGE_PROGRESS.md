@@ -69,6 +69,19 @@ should touch the final product" -- so stages run on without stopping; anything t
 - Edge consent: CONSENT_VERSION_EDGE = 2026-12-v3-edge; text g1_privacy_1_edge and the
   privacy page's edge paragraphs. Vijay must read it before the production deploy.
 
+## Stage 5 -- measurements (24 Dec, staging, test copy, real dlib, M-series Mac 8 cores)
+Load run 1, 300 guests over 5 min plus 100 photos imported at the same time, code before
+parallel jobs (evidence/edge-stage5/load-300-run1-before-parallel.txt):
+- page/API p95 0.17 s (target < 2 s): PASS.
+- lost jobs: 0 of 299 accepted (one send failed on the test client's own network before the
+  edge took it; a real page resends it). PASS.
+- selfie result: median 257 s, p95 378 s (target < 120 s): FAIL. The laptop did one job at
+  a time and rescanned every guest after each job.
+- Cloudflare analytics (GraphQL, 05:29-05:41 UTC): Worker 7,781 requests, DO 10,948
+  requests, DO rows written 49,090 (free: 100,000/day), rows read 723,284 (5M/day), DO
+  active time 150 s total (13,000 GB-s/day is not a concern). Images were NOT loaded in
+  run 1. Rows written is the tightest free limit; fixed in 306af2b.
+
 ## Next
 - 429/limit UX with the selfie kept on the phone; crash between match and send; 10 copies of
   one submission at once; jobs in parallel; 300-guest load on staging; laptop WebSocket;
