@@ -271,14 +271,15 @@ def test_g2_camera_refused_falls_back_to_the_phones_camera_app(db, live_guest_se
     page.wait_for_selector("#selfieActions:not([hidden])")
 
 
-def test_g2_dropped_upload_says_so_and_the_retry_works(db, live_guest_server, page):
-    """Weak 4G: the first send is cut off. The guest sees "Could not send", and sending
-    again (same selfie) reaches the gallery."""
+def test_g2_one_dropped_upload_is_sent_again_by_itself(db, live_guest_server, page):
+    """Weak 4G: the first send is cut off. The page sends the same selfie again by itself
+    (same submission id) and reaches the gallery, with nothing for the guest to do."""
     url = _event_url(db, live_guest_server)
-    state = {"n": 0}
+    state = {"n": 0, "ids": []}
 
     def cut_first(route):
         state["n"] += 1
+        state["ids"].append(route.request.post_data_buffer.count(b"submission_id"))
         if state["n"] == 1:
             route.abort("connectionreset")
         else:
@@ -286,13 +287,35 @@ def test_g2_dropped_upload_says_so_and_the_retry_works(db, live_guest_server, pa
     page.route("**/api/e/*/selfie", cut_first)
     page.goto(url, wait_until="networkidle")
     _accept_consent_and_start(page)
+    _submit_image_bytes(page, (FIXTURES / "obama2.jpg").read_bytes())
+    page.wait_for_url("**/g#g=*", timeout=30000)
+    assert state["n"] == 2
+    assert state["ids"] == [1, 1]  # both tries carried the submission id
+
+
+def test_g2_dropped_upload_says_so_and_the_retry_works(db, live_guest_server, page):
+    """Every automatic try is cut off: the guest sees "Could not send", and sending again
+    (same selfie) reaches the gallery."""
+    url = _event_url(db, live_guest_server)
+    state = {"n": 0}
+
+    def cut_first_three(route):
+        state["n"] += 1
+        if state["n"] <= 3:
+            route.abort("connectionreset")
+        else:
+            route.continue_()
+    page.route("**/api/e/*/selfie", cut_first_three)
+    page.goto(url, wait_until="networkidle")
+    _accept_consent_and_start(page)
     data = (FIXTURES / "obama2.jpg").read_bytes()
     _submit_image_bytes(page, data)
-    page.wait_for_selector("#selfieErrorBanner:not([hidden])", timeout=15000)
+    page.wait_for_selector("#selfieErrorBanner:not([hidden])", timeout=30000)
     assert "Could not send" in page.inner_text("#selfieErrorBanner")
+    assert state["n"] == 3
     _submit_image_bytes(page, data)
     page.wait_for_url("**/g#g=*", timeout=20000)
-    assert state["n"] == 2
+    assert state["n"] == 4
 
 
 def test_g2_stalled_upload_gives_up_with_a_message(db, live_guest_server, page):

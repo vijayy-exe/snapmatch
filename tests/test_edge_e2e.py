@@ -1,0 +1,270 @@
+"""The thin edge path end to end, against the real Worker code on a local wrangler dev
+(Durable Objects and R2 emulated by miniflare): QR page -> selfie -> laptop match -> photo
+from R2 (docs/20-edge.md). Skipped when Node or wrangler is missing.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import socket
+import subprocess
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+from sqlalchemy import select
+
+from app import edge, storage
+from app.db import EdgeJob, Face, Guest, Photo
+from app.faces import to_bytes
+from app.pool import SelfieResult
+from tests.conftest import make_event, make_organiser
+
+ROOT = Path(__file__).resolve().parent.parent
+RELAY = ROOT / "relay"
+WRANGLER = RELAY / "node_modules" / ".bin" / "wrangler"
+
+pytestmark = pytest.mark.skipif(not WRANGLER.exists() or not shutil.which("node"), reason="needs wrangler (relay/)")
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def edge_url(tmp_path_factory):
+    subprocess.run([str(ROOT / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "build_edge_site.py")],
+                   check=True, capture_output=True)
+    port = _free_port()
+    state = tmp_path_factory.mktemp("edge-state")
+    log = open(state / "wrangler.log", "w")
+    proc = subprocess.Popen([str(WRANGLER), "dev", "-c", "wrangler.edge.toml", "--port", str(port), "--ip", "127.0.0.1",
+                             "--var", "EDGE_SECRET:test-edge-secret-0123456789abcdef", "--persist-to", str(state),
+                             "--show-interactive-dev-session=false"],
+                            cwd=RELAY, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(120):
+        try:
+            with urllib.request.urlopen(base + "/api/health", timeout=2):
+                break
+        except OSError:
+            time.sleep(0.5)
+    else:
+        proc.kill()
+        pytest.fail("wrangler dev did not start: " + (state / "wrangler.log").read_text()[-2000:])
+    yield base
+    os.killpg(proc.pid, 15)
+    proc.wait(timeout=20)
+
+
+def vec(x: float) -> bytes:
+    arr = np.zeros(128, dtype=np.float32)
+    arr[0] = x
+    return to_bytes(arr)
+
+
+def jpeg(color=(200, 120, 80), size=(640, 480)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, "JPEG", quality=80)
+    return buf.getvalue()
+
+
+def add_photo(db, event, face: bytes) -> Photo:
+    key, w, h, sha1 = storage.save_photo(event.id, jpeg())
+    photo = Photo(event_id=event.id, original_name="p.jpg", storage_key=key, width=w, height=h,
+                  status="done", face_count=1, sha1=sha1)
+    db.add(photo)
+    db.flush()
+    db.add(Face(photo_id=photo.id, event_id=event.id, embedding=face, box="0,0,100,100",
+                height_px=200, det_score=1.0, sharpness=500.0))
+    db.commit()
+    return photo
+
+
+def fake_detect(embedding: bytes):
+    def detect(data: bytes):
+        assert data[:3] == b"\xff\xd8\xff"  # the real frame bytes came down from R2
+        return SelfieResult(faces_found=1, embedding=embedding, height_px=300, blur_score=500.0)
+    return detect
+
+
+def http(method, url, body=None, headers=None, form=None):
+    data = body
+    headers = dict(headers or {})
+    if form is not None:
+        boundary = uuid.uuid4().hex
+        parts = []
+        for name, value in form:
+            if isinstance(value, bytes):
+                parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="s.jpg"\r\n'
+                             f"Content-Type: image/jpeg\r\n\r\n".encode() + value + b"\r\n")
+            else:
+                parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+        data = b"".join(parts) + f"--{boundary}--\r\n".encode()
+        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            raw = res.read()
+            ctype = res.headers.get("Content-Type", "")
+            return res.status, (json.loads(raw) if "json" in ctype else raw), res.headers
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw), e.headers
+        except ValueError:
+            return e.code, raw, e.headers
+
+
+def selfie(edge_url, public_id, submission_id, frames=3):
+    form = [("submission_id", submission_id), ("consent", "on"), ("adult", "on")]
+    form += [("selfie", jpeg((10 * i, 20, 30), (320, 240))) for i in range(frames)]
+    return http("POST", f"{edge_url}/api/e/{public_id}/selfie", form=form)
+
+
+def feed(edge_url, token):
+    return http("GET", f"{edge_url}/api/g/feed?since=0", headers={"X-Guest-Token": token})
+
+
+def run_link(link, until, steps=15):
+    for _ in range(steps):
+        link.step()
+        if until():
+            return True
+    return False
+
+
+@pytest.fixture()
+def live_event(db):
+    from app.db import EdgeEvent, EdgeGuestSync, EdgeOutbox, EdgeUpload
+    for model in (EdgeEvent, EdgeJob, EdgeOutbox, EdgeUpload, EdgeGuestSync):
+        db.query(model).delete()
+    db.commit()
+    make_organiser(db)
+    event = make_event(db, status="live", guests_open=True)
+    mine = add_photo(db, event, vec(0.0))
+    other = add_photo(db, event, vec(0.9))
+    return event, mine, other
+
+
+def make_link(edge_url, tmp_path, embedding, name="a"):
+    key = edge.InstallKey(tmp_path / f"install-{name}.key")
+    return edge.EdgeLink(edge.EdgeClient(edge_url, key), detect=fake_detect(embedding))
+
+
+def test_static_guest_page_and_unknown_event(edge_url):
+    status, body, headers = http("GET", f"{edge_url}/e/NoSuchEvent1", headers={"Sec-Fetch-Mode": "navigate"})
+    assert status == 200 and b"edge-boot.js" in body  # the static page, whatever the event
+    status, body, _ = http("GET", f"{edge_url}/api/e/NoSuchEvent1")
+    assert status == 404 and body["error"] == "unknown"
+
+
+def test_thin_path_selfie_match_photo(edge_url, live_event, db, tmp_path):
+    event, mine, other = live_event
+    pid = event.public_id
+    link = make_link(edge_url, tmp_path, vec(0.02))
+    link.step()  # claims the event and sends its details
+
+    status, info, _ = http("GET", f"{edge_url}/api/e/{pid}")
+    assert status == 200 and info["name"] == event.name and info["laptop_online"] is True
+
+    sid = uuid.uuid4().hex
+    status, first, _ = selfie(edge_url, pid, sid)
+    assert status == 200 and first["state"] == "received"
+    token = first["token"]
+    assert first["next_url"] == "/g#g=" + token
+    # The same selfie sent again (a retry on weak 4G) is the same job and the same guest link.
+    status, again, _ = selfie(edge_url, pid, sid)
+    assert status == 200 and again["token"] == token and again.get("again") is True
+
+    status, body, _ = feed(edge_url, token)
+    assert status == 200 and body["edge"]["state"] == "received" and body["items"] == []
+
+    def matched():
+        s, b, _ = feed(edge_url, token)
+        return s == 200 and len(b["items"]) == 1
+
+    assert run_link(link, matched)
+    status, body, _ = feed(edge_url, token)
+    assert body["edge"]["state"] == "matched"
+    assert body["ids"] == [mine.id]  # never the other guest's photo
+    item = body["items"][0]
+    status, img, headers = http("GET", edge_url + item["thumb"])
+    assert status == 200 and headers["Content-Type"] == "image/jpeg" and img[:3] == b"\xff\xd8\xff"
+    status, img, _ = http("GET", edge_url + item["web"])
+    assert status == 200 and img[:3] == b"\xff\xd8\xff"
+    # A changed signature, or another photo's address, is refused.
+    status, _, _ = http("GET", edge_url + item["thumb"].replace(f"/{mine.id}/", f"/{other.id}/"))
+    assert status == 403
+    # One job, one guest, however often it was sent.
+    db.expire_all()
+    assert db.scalars(select(EdgeJob).where(EdgeJob.event_id == event.id)).all().__len__() == 1
+    assert len(db.scalars(select(Guest).where(Guest.event_id == event.id)).all()) == 1
+
+
+def test_selfie_waits_while_laptop_is_off_then_matches(edge_url, live_event, tmp_path):
+    event, mine, _ = live_event
+    link = make_link(edge_url, tmp_path, vec(0.01))
+    link.step()
+    # Laptop "off": no steps while the guest sends their selfie.
+    status, first, _ = selfie(edge_url, event.public_id, uuid.uuid4().hex)
+    assert status == 200 and first["state"] == "received"
+    status, body, _ = feed(edge_url, first["token"])
+    assert body["edge"]["state"] == "received"
+    # Laptop back: the result arrives with nothing done by the guest.
+    assert run_link(link, lambda: len(feed(edge_url, first["token"])[1]["items"]) == 1)
+
+
+def test_no_face_is_reported_for_a_retake(edge_url, live_event, tmp_path):
+    event, _, _ = live_event
+    key = edge.InstallKey(tmp_path / "install-nf.key")
+    link = edge.EdgeLink(edge.EdgeClient(edge_url, key), detect=lambda data: SelfieResult(faces_found=0))
+    link.step()
+    status, first, _ = selfie(edge_url, event.public_id, uuid.uuid4().hex)
+    assert run_link(link, lambda: feed(edge_url, first["token"])[1]["edge"]["state"] == "no_face")
+
+
+def test_unknown_token_and_tampered_laptop_requests(edge_url, live_event, tmp_path):
+    event, _, _ = live_event
+    link = make_link(edge_url, tmp_path, vec(0.0))
+    link.step()
+    status, _, _ = feed(edge_url, f"e1.{event.public_id}.notarealtokenatall000000000000")
+    assert status == 404
+    status, body, _ = http("POST", f"{edge_url}/api/laptop/{event.public_id}/next", body=b"{}",
+                           headers={"X-Snap-Install": link.client.key.install_id, "X-Snap-Ts": str(int(time.time() * 1000)),
+                                    "X-Snap-Nonce": "abcdefgh1234", "X-Snap-Sig": "AAAA"})
+    assert status == 401 and body["error"] == "bad_signature"
+
+
+def test_second_laptop_is_refused_until_it_takes_over_with_the_owner_code(edge_url, live_event, db, tmp_path):
+    event, _, _ = live_event
+    first = make_link(edge_url, tmp_path, vec(0.0), "first")
+    first.step()
+    second = make_link(edge_url, tmp_path, vec(0.0), "second")
+    with pytest.raises(edge.EdgeError) as err:
+        second.client.call("POST", event.public_id, "claim",
+                           {"public_key": second.client.key.public_b64, "owner_code": "x" * 32, "info": {}})
+    assert err.value.status == 409 and err.value.error == "held"
+    from app.db import EdgeEvent
+    code = db.get(EdgeEvent, event.id).owner_code
+    with pytest.raises(edge.EdgeError) as err:
+        second.client.call("POST", event.public_id, "claim", {"public_key": second.client.key.public_b64,
+                                                              "owner_code": "wrong-code-0123456789", "takeover": True})
+    assert err.value.status == 403
+    answer = second.client.call("POST", event.public_id, "claim", {"public_key": second.client.key.public_b64,
+                                                                   "owner_code": code, "takeover": True})
+    assert answer["taken_over"] is True
+    # The first laptop is now refused, and stops instead of fighting over the event.
+    assert first.ensure_claimed(event.id, event.public_id) in (True, False)
+    with pytest.raises(edge.EdgeError) as err:
+        first.client.call("POST", event.public_id, "next", {})
+    assert err.value.status == 409

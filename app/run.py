@@ -13,7 +13,7 @@ import os
 
 import uvicorn
 
-from . import keepawake, migrate, pool, ports, tunnel, updates
+from . import edge, keepawake, migrate, pool, ports, tunnel, updates
 from .admin.app import app as admin_app
 from .config import settings
 from .guest.app import app as guest_app
@@ -64,6 +64,10 @@ async def _serve() -> None:
     if update_checker:
         update_checker.start()
 
+    # docs/20-edge.md: with SNAP_GUEST_PATH=edge guests reach the always-on edge, and this
+    # laptop connects out to it. The tunnel path above can still run beside it as a backup.
+    edge_link = edge.start()
+
     guest_config = uvicorn.Config(guest_app, host=settings.guest_host, port=settings.guest_port, log_level="info")
     admin_config = uvicorn.Config(admin_app, host="127.0.0.1", port=settings.admin_port, log_level="info")
     guest_server = uvicorn.Server(guest_config)
@@ -73,6 +77,8 @@ async def _serve() -> None:
     print(f"Admin app:  http://127.0.0.1:{settings.admin_port}")
     if tunnel_manager:
         print("Tunnel:     starting... (watch the admin dashboard header for status)")
+    if edge_link:
+        print(f"Edge:       {settings.edge_url}")
 
     lan_task = asyncio.create_task(LanListener(guest_app).run())
     try:
@@ -87,6 +93,8 @@ async def _serve() -> None:
             tunnel.set_active_manager(None)
         if update_checker:
             update_checker.stop()
+        if edge_link:
+            edge_link.stop()
         keepawake.stop()
         pool.shutdown()
 

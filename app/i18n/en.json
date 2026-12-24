@@ -163,5 +163,13 @@
   "g10_delete_action": "Remove",
 
   "old_browser_title": "This browser is too old for the photo page",
-  "old_browser_body": "Please update your phone's browser, or open this link in Chrome or Safari. Phones from 2017 onwards work once updated."
+  "old_browser_body": "Please update your phone's browser, or open this link in Chrome or Safari. Phones from 2017 onwards work once updated.",
+
+  "edge_received": "Got your selfie. Finding your photos now.",
+  "edge_offline": "The organiser's laptop is offline right now. Your selfie is safe. Keep this link: your photos will appear here by themselves.",
+  "edge_no_match": "No photos of you yet. New photos appear here by themselves.",
+  "edge_no_face": "We could not use that selfie. Please take a new one.",
+  "edge_failed": "Something went wrong with your selfie. Please take a new one.",
+  "edge_retake": "Take a new selfie",
+  "edge_connecting": "Connecting… this page keeps trying by itself. Check you have internet."
 }

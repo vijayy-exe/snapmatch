@@ -20,3 +20,5 @@ relay/dist/
 
 # Run evidence (may hold screenshots, logs, timings); kept local
 evidence/
+relay/edge-site/
+relay/.dev.vars*

@@ -85,6 +85,8 @@
   let link = "";
   let failures = 0;
   let pollTimer = null;
+  let edgeMode = false; // talking to the edge (docs/20-edge.md), not the laptop
+  let edgeQuiet = 0;    // edge polls in a row with nothing new: 15 s grows to 60 s
   let polling = false;
   let pollAgain = false;
   let loaded = false;
@@ -105,6 +107,7 @@
       const res = await api(`/api/g/feed?since=${cursor}`, etag ? { headers: { "If-None-Match": etag } } : {});
       if (res.status === 401 || res.status === 404) { drop(res); return finish("gone"); }
       if (res.status === 410) { drop(res); return finish("closed"); }
+      edgeQuiet = res.status === 304 ? edgeQuiet + 1 : 0;
       if (res.status !== 304) {
         if (!res.ok) { drop(res); throw new Error("feed " + res.status); }
         etag = res.headers.get("ETag");
@@ -207,6 +210,12 @@
     if (finished) return;
     if (document.hidden && hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000) return; // resumes on return
     let delay = document.hidden ? 60000 : 10000;
+    if (edgeMode) {
+      // Every poll costs from a shared daily allowance on the edge: 15 s growing to 60 s,
+      // and none at all while the page is hidden (wakeUp polls again on return).
+      if (document.hidden) return;
+      delay = Math.min(60000, 15000 * Math.pow(1.5, edgeQuiet));
+    }
     if (failures) delay = Math.min(60000, 5000 * Math.pow(2, failures));
     pollTimer = setTimeout(async () => { await refresh(); schedule(); }, delay);
   }
@@ -353,6 +362,28 @@
     const until = Number(store.get("snapmatch-help-find-" + info.public_id) || 0);
     $("helpFindBanner").hidden = !n || Date.now() < until || !ask.hidden;
     $("helpFindText").textContent = n === 1 ? t("g9_help_body_one") : t("g9_help_body", { count: n });
+    drawEdge(body.edge);
+  }
+
+  // The edge (docs/20-edge.md): the selfie may still be waiting for the organiser's laptop.
+  function drawEdge(edge) {
+    const el = $("edgeBanner");
+    edgeMode = !!edge;
+    if (!edge) { el.hidden = true; return; }
+    const waiting = edge.state === "received" || edge.state === "checking";
+    let key = null;
+    if (waiting) key = edge.laptop_online ? "edge_received" : "edge_offline";
+    else if (edge.state === "no_face") key = "edge_no_face";
+    else if (edge.state === "failed" || edge.state === "expired") key = "edge_failed";
+    else if (edge.state === "no_match" && photos.size === 0) key = "edge_no_match";
+    el.hidden = !key;
+    if (!key) return;
+    el.className = "banner" + (waiting && !edge.laptop_online ? " banner-warning" : "");
+    $("edgeText").textContent = t(key);
+    const retake = $("edgeRetake");
+    retake.hidden = !(edge.state === "no_face" || edge.state === "failed" || edge.state === "expired");
+    retake.textContent = t("edge_retake");
+    if (info && info.public_id) retake.href = "/e/" + info.public_id + "#again";
   }
 
   // ---------- G6: one photo, full screen ----------

@@ -267,6 +267,61 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(Text, default="")
 
 
+class EdgeEvent(Base):
+    """An event this laptop holds on the edge (docs/20-edge.md). The owner code lets a
+    restored backup on another laptop take the event over on purpose."""
+    __tablename__ = "edge_events"
+    event_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_code: Mapped[str] = mapped_column(String(64))
+    held: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_error: Mapped[str] = mapped_column(String(200), default="")
+    info_hash: Mapped[str] = mapped_column(String(64), default="")
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class EdgeJob(Base):
+    """Every selfie job the edge handed this laptop, and the guest it became, so a job
+    leased again after its result was lost never makes a second guest."""
+    __tablename__ = "edge_jobs"
+    job_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event_id: Mapped[int] = mapped_column(Integer, index=True)
+    guest_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    state: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class EdgeOutbox(Base):
+    """Messages for the edge, written in the same transaction as the change they report,
+    then sent (and sent again until the edge says ok). Sending twice is harmless."""
+    __tablename__ = "edge_outbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[int] = mapped_column(Integer, index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    payload: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    tries: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(String(200), default="")
+
+
+class EdgeUpload(Base):
+    """A photo variant (thumb or web) that is on the edge. Uploads resume after a restart."""
+    __tablename__ = "edge_uploads"
+    photo_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    variant: Mapped[str] = mapped_column(String(10), primary_key=True)
+    event_id: Mapped[int] = mapped_column(Integer, index=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class EdgeGuestSync(Base):
+    """What the edge last got for one guest: their match list (hash) and old link."""
+    __tablename__ = "edge_guest_sync"
+    guest_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[int] = mapped_column(Integer, index=True)
+    list_hash: Mapped[str] = mapped_column(String(64), default="")
+    token_sent: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 def get_setting(db, key: str, default: str = "") -> str:
     row = db.get(Setting, key)
     return row.value if row else default

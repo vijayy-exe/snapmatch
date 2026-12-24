@@ -1,0 +1,49 @@
+# The always-on edge (docs/20-edge.md). Separate from the relay (wrangler.toml), which stays
+# as the backup path. Deploy: npx wrangler deploy -c wrangler.edge.toml [--env staging]
+# Secret (never in the app): npx wrangler secret put EDGE_SECRET -c wrangler.edge.toml [--env staging]
+name = "snapmatch-edge"
+main = "src/edge/index.js"
+compatibility_date = "2025-06-01"
+
+[assets]
+directory = "./edge-site"
+not_found_handling = "single-page-application"   # /e/<id> gets the guest page, no Worker run
+html_handling = "auto-trailing-slash"
+run_worker_first = ["/api/*", "/i/*"]
+
+[[durable_objects.bindings]]
+name = "EVENTS"
+class_name = "EventDO"
+
+[[durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "Directory"
+
+[[durable_objects.bindings]]
+name = "BLOBS"
+class_name = "BlobStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["EventDO", "Directory", "BlobStore"]
+
+# Files go to Durable Object storage (free, no card) unless an R2 bucket is bound here.
+# To use R2 once it is enabled on the account (needs a card), uncomment:
+# [[r2_buckets]]
+# binding = "PHOTOS"
+# bucket_name = "snapmatch-photos"
+
+[env.staging]
+name = "snapmatch-edge-staging"
+
+[[env.staging.durable_objects.bindings]]
+name = "EVENTS"
+class_name = "EventDO"
+
+[[env.staging.durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "Directory"
+
+[[env.staging.durable_objects.bindings]]
+name = "BLOBS"
+class_name = "BlobStore"

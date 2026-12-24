@@ -3,7 +3,12 @@
 // there, once the guest can see what they would be saving.
 (function () {
   "use strict";
+  // On the edge (docs/20-edge.md) the page is a static file: edge-boot.js first fetches the
+  // event's details and fills them in, then this runs.
+  if (window.SNAP_EDGE_READY) window.SNAP_EDGE_READY.then(main, main);
+  else main();
 
+  function main() {
   const EVENT = window.SNAPMATCH_EVENT || {};
   const STORAGE_KEY = "snapmatch-guest-" + EVENT.publicId;
   const { t, offer } = window.guestLang;
@@ -81,6 +86,14 @@
   let stream = null;
   let wantCamera = false;
   let photos = null; // blobs waiting to be sent: three frames, or one chosen photo
+  // One id per selfie, sent again on every retry, so the edge never makes two jobs (or two
+  // guests) from one selfie. The laptop's own server ignores it.
+  let submissionId = null;
+  function newSubmissionId() {
+    const b = new Uint8Array(16);
+    (window.crypto || window.msCrypto).getRandomValues(b);
+    return Array.prototype.map.call(b, (x) => ("0" + x.toString(16)).slice(-2)).join("");
+  }
   let previewUrl = null;
 
   startBtn.addEventListener("click", () => {
@@ -120,6 +133,7 @@
 
   function showConfirm(blobs) {
     photos = blobs;
+    submissionId = null; // new photos, new submission
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(blobs[blobs.length - 1]);
     preview.src = previewUrl;
@@ -275,6 +289,8 @@
       const form = new FormData();
       const blobs = photos.length > 1 ? photos : [await shrink(photos[0])];
       blobs.forEach((blob, i) => form.append("selfie", blob, `selfie-${i}.jpg`));
+      if (!submissionId) submissionId = newSubmissionId();
+      form.append("submission_id", submissionId);
       form.append("consent", "on");
       form.append("adult", "on");
       if (pinInput) form.append("pin", pin);
@@ -283,8 +299,18 @@
       let ctl = null;
       try { ctl = new AbortController(); } catch (e) { /* very old browser: no timeout */ }
       stalled = setTimeout(() => { if (ctl) ctl.abort(); }, window.SNAP_SEND_TIMEOUT_MS || 60000);
-      const res = await fetch(`/api/e/${EVENT.publicId}/selfie`,
-        ctl ? { method: "POST", body: form, signal: ctl.signal } : { method: "POST", body: form });
+      // A weak connection can drop one try: send the same selfie (same id) up to 3 times.
+      let res = null;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          res = await fetch(`/api/e/${EVENT.publicId}/selfie`,
+            ctl ? { method: "POST", body: form, signal: ctl.signal } : { method: "POST", body: form });
+          break;
+        } catch (err) {
+          if (attempt >= 2 || (ctl && ctl.signal.aborted)) throw err;
+          await new Promise((r) => setTimeout(r, attempt ? 5000 : 2000));
+        }
+      }
       body = await res.json().catch(() => ({}));
       if (!res.ok) code = body.error || "generic";
     } catch (e) {
@@ -306,4 +332,5 @@
     // never lead to an old address. replace(): Back must not send the selfie again.
     location.replace(body.next_url || body.gallery_url);
   });
+  }
 })();

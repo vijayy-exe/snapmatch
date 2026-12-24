@@ -185,3 +185,4 @@
   .g1-cta { background: var(--bg); }
   .gal-bar { background: var(--ink-photo); }
 }
+#openState { display: contents; } /* a wrapper for the edge page only; layout as before */

@@ -187,6 +187,10 @@ class Settings:
         # https://snapmatch-relay.<account>.workers.dev. Empty = no relay -- the
         # tunnel's own (changing) trycloudflare.com address is used directly.
         self.relay_url = _env("SNAP_RELAY_URL", "").rstrip("/")
+        # How guests reach this laptop (docs/20-edge.md): "tunnel" (relay + quick tunnel, the
+        # backup path) or "edge" (always-on Worker; the laptop connects out to SNAP_EDGE_URL).
+        self.guest_path = _env("SNAP_GUEST_PATH", "tunnel")
+        self.edge_url = _env("SNAP_EDGE_URL", "").rstrip("/")
         self.start_tunnel = _env("SNAP_START_TUNNEL", "1") == "1"
         # app.launcher only (docs/15 step 7, "open the dashboard in the default
         # browser"). Found missing, not previously a setting at all, while

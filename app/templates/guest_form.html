@@ -37,13 +37,15 @@
     </div>
 
     <div id="joinForm">
-    {% if not event.guests_open %}
-      <div class="empty-state">
+    {% if not event.guests_open or edge %}
+      <div class="empty-state" id="closedState"{% if edge %} hidden{% endif %}>
         <div class="empty-icon">{{ ui.icon("lock", "icon-lg") }}</div>
         <h2 class="empty-title" data-i18n="g1_closed_title">{{ en.g1_closed_title }}</h2>
         <p data-i18n="g1_event_closed">{{ en.g1_event_closed }}</p>
       </div>
-    {% else %}
+    {% endif %}
+    {% if event.guests_open %}
+      <div id="openState">
       {% if event.welcome_line == en.g1_welcome %}
       <p class="g1-welcome" data-i18n="g1_welcome">{{ en.g1_welcome }}</p>
       {% elif event.welcome_line %}
@@ -81,6 +83,7 @@
       <div class="g1-cta">
         <p class="g1-hint" id="startHint" data-i18n="{{ 'g1_hint_pin' if event.pin_enabled else 'g1_hint' }}">{{ en.g1_hint_pin if event.pin_enabled else en.g1_hint }}</p>
         <button type="button" id="startSelfieBtn" class="btn btn-full btn-lg" disabled>{{ ui.icon("camera") }}{{ tr("g1_cta") }}</button>
+      </div>
       </div>
     {% endif %}
     </div>
@@ -141,5 +144,6 @@
 {% include "components/old_browser.html" %}
 <script src="/static/js/i18n.js"></script>
 <script src="/static/js/relocate.js"></script>
+{% if edge %}<script src="/static/js/edge-boot.js"></script>{% endif %}
 <script src="/static/js/guest-entry.js"></script>
 {% endblock %}
