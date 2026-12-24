@@ -72,6 +72,7 @@
     rate_limit: "g2_error_rate_limit", busy: "g2_error_rate_limit", event_closed: "g1_event_closed", wrong_pin: "g1_error_wrong_pin",
   };
 
+  const TIP = /FBAN|FBAV|Instagram|WhatsApp|Line\/|Snapchat|; wv\)/.test(navigator.userAgent || "") ? "g2_inapp_hint" : "g2_tip";
   const stage = $("stepSelfie");
   const finding = $("stepFinding");
   const input = $("selfieInput");
@@ -150,7 +151,7 @@
     input.value = "";
     preview.hidden = true;
     placeholder.hidden = false;
-    $("selfieTip").textContent = t("g2_tip");
+    $("selfieTip").textContent = t(TIP);
     $("selfieActions").hidden = true;
     stage.classList.remove("confirming");
   }
@@ -171,6 +172,10 @@
     if (stream || photos) e.preventDefault();
   });
 
+  // In-app browsers (WhatsApp, Instagram, Facebook) often block the live camera: say how to
+  // open the page in the phone's own browser. The "Take a photo" button still works there.
+  if (TIP !== "g2_tip") { $("selfieTip").dataset.i18n = TIP; $("selfieTip").textContent = t(TIP); }
+
   async function startCamera() {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return;
     wantCamera = true;
@@ -189,6 +194,10 @@
     stream = got;
     video.srcObject = stream;
     try { await video.play(); } catch (e) { /* autoplay rules: playsinline and muted are set */ }
+    // Some phones and in-app browsers give a camera that never shows a picture. After 8 s
+    // with no picture, go back to the phone's own camera (the file input), which always works.
+    const watched = stream;
+    setTimeout(() => { if (stream === watched && !video.videoWidth) stopCamera(); }, 8000);
     video.hidden = false;
     $("selfieOvalMask").hidden = false;
     placeholder.hidden = true;
@@ -243,7 +252,7 @@
     ring.style.strokeDashoffset = String(RING);
     if (!stream) return; // went back meanwhile
     if (!frames.length) {
-      $("selfieTip").textContent = t("g2_tip");
+      $("selfieTip").textContent = t(TIP);
       showError(t("g2_error_generic"));
       return;
     }

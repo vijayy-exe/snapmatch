@@ -173,5 +173,6 @@
   "edge_retake": "Take a new selfie",
   "edge_connecting": "Connecting… this page keeps trying by itself. Check you have internet.",
   "g1_privacy_1_edge": "We turn it into a face pattern and compare that with this event's photos. Your selfie waits privately online until the organiser's laptop has checked it, then it is deleted, always within 24 hours.",
-  "g3_busy_waiting": "Lots of guests right now. Your selfie is kept on this phone and will be sent by itself in a minute. Keep this page open."
+  "g3_busy_waiting": "Lots of guests right now. Your selfie is kept on this phone and will be sent by itself in a minute. Keep this page open.",
+  "g2_inapp_hint": "Camera not opening? Tap the ⋮ or ... menu and choose \"Open in browser\". Or tap the frame to use your phone's camera."
 }

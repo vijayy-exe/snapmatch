@@ -483,3 +483,16 @@ def test_check_my_event_passes_only_with_the_laptop_on(edge_url, db, tmp_path):
     failed = [what for ok, what, _ in results if not ok]
     assert failed == [], failed
     assert any("full path" in what for _, what, _ in results)
+
+
+def test_in_app_browser_gets_the_open_in_browser_hint(edge_url, live_event, tmp_path):
+    from playwright.sync_api import sync_playwright
+    event, _, _ = live_event
+    make_link(edge_url, tmp_path, vec(0.02), "inapp").step()
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ua = "Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 Instagram 300.0"
+        page = browser.new_page(viewport={"width": 390, "height": 844}, user_agent=ua)
+        page.goto(f"{edge_url}/e/{event.public_id}")
+        page.wait_for_function("document.getElementById('selfieTip').textContent.includes('Open in browser')")
+        browser.close()
