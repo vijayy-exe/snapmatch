@@ -82,7 +82,39 @@ parallel jobs (evidence/edge-stage5/load-300-run1-before-parallel.txt):
   active time 150 s total (13,000 GB-s/day is not a concern). Images were NOT loaded in
   run 1. Rows written is the tightest free limit; fixed in 306af2b.
 
+Load run 2, same 300 guests, parallel jobs, no import (load-300-run2-parallel.txt):
+page/API p95 0.19 s; 300/300 matched, 0 errors; selfie result median 76 s, p95 121 s
+(polled every 15 s, so up to 15 s high): just over the 120 s target. Cloudflare: Worker
+3,247, DO 5,023, rows written 14,789.
+
+Load run 3, 300 guests, each opening 40 thumbnails and 5 photos, 100 photos imported at the
+same time, all write savings deployed (load-300-run3-images-import.txt):
+- page/API p95 0.31 s, images p95 0.35 s: PASS.
+- 300/300 matched, 0 errors, 0 lost: PASS.
+- selfie result median 121 s, p95 167 s: FAIL against 120 s while photos import (the
+  laptop's cores are shared between the import and selfies).
+- Cloudflare 05:51-06:06 UTC: Worker 17,256; DO 19,615; rows written 11,168 (was 49,090
+  in run 1 with the same import); rows read 1.15M; DO active 95 s.
+
+Requests per event (measured, run 3): about 58 Worker and 65 DO requests per guest visit
+with 45 photos opened. 300 guests once each = ~20,000 DO requests (20% of the free day).
+If every guest comes back twice more the same day: ~60,000 (60%). 500 guests x 3 visits:
+~100,000 = the free limit. Free limit resets 05:30 IST.
+Recommendation for January: take Workers Paid for January only if more than ~400 guests are
+expected or the wedding runs across 05:30 IST with heavy use; otherwise free is enough with
+the dashboard warning at 50% and 80%. Price not checked here: read it at checkout (Vijay).
+
+Wi-Fi drop (wifi-drop-90s.txt): Wi-Fi off 90 s, back on by itself; edge saw the laptop
+online 1 s after the network returned, no touch; a new selfie matched 47 s later. PASS.
+
+Not run yet (not proven): 8-hour soak, full-disk test with a small disk image, lid-closed
+sleep and wake, real phones on Jio/Airtel/Vi/BSNL, QR decode check before printing,
+production deploy.
+
 ## Next
-- 429/limit UX with the selfie kept on the phone; crash between match and send; 10 copies of
-  one submission at once; jobs in parallel; 300-guest load on staging; laptop WebSocket;
-  dashboard edge status and "Check my event"; runbook.
+- Done 24 Dec: busy page keeps and resends the selfie; crash between match and send; 10
+  copies at once; parallel jobs; 3 load runs; laptop WebSocket doorbell; dashboard edge
+  status and usage; Check my event; runbook; camera 8 s fallback; in-app browser hint; QR
+  quiet zone and edge links.
+- Left: selfie p95 under 120 s during an import (give selfies more cores while a queue
+  waits); 8 h soak; full-disk test; sleep test; real phones; production deploy (Vijay).
