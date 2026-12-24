@@ -8,11 +8,11 @@
 <p class="lead">SnapMatch finds the photos you are in. This page says what that takes, who holds it, and how to have it deleted.</p>
 
 <h2>Who is responsible</h2>
-<p>{{ host|capitalize if not organiser_name else host }} runs this event's photos on their own laptop. That laptop is where your data is kept. It is not uploaded to a cloud service.</p>
+<p>{{ host|capitalize if not organiser_name else host }} runs this event's photos on their own laptop. That laptop is where your data is kept.{% if edge %} So that your photos open even when that laptop is off, the photos you are in are also kept in private online storage (Cloudflare), as small and phone-size copies, never the originals, until this event's photos are removed.{% else %} It is not uploaded to a cloud service.{% endif %}</p>
 
 <h2>What we use</h2>
 <ul>
-  <li><b>Your selfie</b>, only to work out a face pattern, which is a list of 128 numbers. The picture is used in memory for a moment and is never saved.</li>
+  <li><b>Your selfie</b>, only to work out a face pattern, which is a list of 128 numbers. {% if edge %}The picture waits in private online storage until the organiser's laptop has checked it, and is then deleted, always within 24 hours. On the laptop it is used in memory only.{% else %}The picture is used in memory for a moment and is never saved.{% endif %}</li>
   <li><b>Your face pattern</b>, to find you in this event's photos. If you answer "Is this you?", patterns from those photos are added so that the matches improve.</li>
   <li><b>Your agreement</b>: when you gave it, and which version of the text you saw.</li>
   <li><b>Your email</b>, only if you choose to get emails. You can stop them at any time.</li>

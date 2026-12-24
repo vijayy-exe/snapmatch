@@ -3,6 +3,8 @@
     python bench/testcopy.py up       # local relay + test app + test tunnels, in the background
     python bench/testcopy.py down
     python bench/testcopy.py env      # print the environment (for running other tools)
+    SNAP_TEST_EDGE=<staging url> python bench/testcopy.py up   # edge path instead (docs/20-edge.md):
+                                      # no relay, no tunnels; the test app connects out to staging
 
 Never touches the live install: its own data folder (~/SnapMatchTest/data), ports
 8100/8101, cloudflared metrics 20251/20252, a LOCAL relay (wrangler dev on 8787, its own
@@ -50,6 +52,8 @@ def env() -> dict:
         "SNAP_START_UPDATE_CHECK": "0",
         "SNAP_OPEN_BROWSER": "0",
         "SNAP_SMTP_HOST": "",
+        **({"SNAP_GUEST_PATH": "edge", "SNAP_EDGE_URL": os.environ["SNAP_TEST_EDGE"]}
+           if os.environ.get("SNAP_TEST_EDGE") else {}),
         "PYTHONUNBUFFERED": "1",
     })
     return e
@@ -98,7 +102,8 @@ with SessionLocal() as db:
 def up() -> None:
     TEST.mkdir(parents=True, exist_ok=True)
     public_id = seed()
-    if not _wait_port(RELAY_PORT, 0.5):
+    edge = bool(os.environ.get("SNAP_TEST_EDGE"))
+    if not edge and not _wait_port(RELAY_PORT, 0.5):
         _spawn("relay", [str(ROOT / "relay" / "node_modules" / ".bin" / "wrangler"), "dev", "--ip", "127.0.0.1",
                          "--port", str(RELAY_PORT), "--persist-to", str(TEST / "relay-state")],
                cwd=ROOT / "relay")
@@ -108,7 +113,8 @@ def up() -> None:
                    f"http://127.0.0.1:{GUEST_PORT}/healthz", "--", PY, "-m", "app.run"])
     if not _wait_port(GUEST_PORT, 120):
         sys.exit("test app did not start")
-    _spawn("tunnels", [PY, "-m", "app.supervise", "--name", "tunnels", "--", PY, "-m", "app.tunnels"])
+    if not edge:
+        _spawn("tunnels", [PY, "-m", "app.supervise", "--name", "tunnels", "--", PY, "-m", "app.tunnels"])
     (TEST / "event_id").write_text(public_id)
     print(json.dumps({"relay": RELAY, "event": public_id, "guest": f"http://127.0.0.1:{GUEST_PORT}"}))
 

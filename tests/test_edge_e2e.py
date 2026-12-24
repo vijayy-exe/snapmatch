@@ -268,3 +268,82 @@ def test_second_laptop_is_refused_until_it_takes_over_with_the_owner_code(edge_u
     with pytest.raises(edge.EdgeError) as err:
         first.client.call("POST", event.public_id, "next", {})
     assert err.value.status == 409
+
+
+def _matched_guest(edge_url, event, tmp_path, embedding=None):
+    link = make_link(edge_url, tmp_path, embedding or vec(0.02), "g" + uuid.uuid4().hex[:6])
+    link.step()
+    status, first, _ = selfie(edge_url, event.public_id, uuid.uuid4().hex)
+    token = first["token"]
+    assert run_link(link, lambda: len(feed(edge_url, token)[1]["items"]) >= 1)
+    return link, token
+
+
+def test_not_me_hidden_list_and_reset_link(edge_url, live_event, tmp_path):
+    event, mine, _ = live_event
+    link, token = _matched_guest(edge_url, event, tmp_path)
+    h = {"X-Guest-Token": token}
+    assert http("POST", f"{edge_url}/api/g/hide/{mine.id}", body=b"", headers=h)[0] == 200
+    assert feed(edge_url, token)[1]["ids"] == []
+    status, body, _ = http("GET", f"{edge_url}/api/g/hidden", headers=h)
+    assert [i["id"] for i in body["items"]] == [mine.id]
+    assert http("POST", f"{edge_url}/api/g/unhide/{mine.id}", body=b"", headers=h)[0] == 200
+    assert feed(edge_url, token)[1]["ids"] == [mine.id]
+    status, body, _ = http("POST", f"{edge_url}/api/g/reset-link", body=b"", headers=h)
+    new = body["token"]
+    assert status == 200 and new != token
+    assert feed(edge_url, token)[0] == 404           # the old link stops at once
+    assert feed(edge_url, new)[1]["ids"] == [mine.id]  # the new one shows the same photos
+
+
+def test_delete_my_data_on_the_edge_reaches_the_laptop(edge_url, live_event, db, tmp_path):
+    event, _, _ = live_event
+    link, token = _matched_guest(edge_url, event, tmp_path)
+    db.expire_all()
+    gid = db.scalars(select(EdgeJob).where(EdgeJob.event_id == event.id)).first().guest_id
+    assert db.get(Guest, gid) is not None
+    status, _, _ = http("POST", f"{edge_url}/api/g/delete", body=b"uploads=on",
+                        headers={"X-Guest-Token": token, "Content-Type": "application/x-www-form-urlencoded"})
+    assert status == 200
+    assert feed(edge_url, token)[0] == 404
+    link.step()  # the laptop hears about it on its next request and deletes its copy
+    db.expire_all()
+    assert db.get(Guest, gid) is None
+
+
+def test_old_guest_links_keep_working_on_the_edge(edge_url, live_event, db, tmp_path):
+    event, mine, _ = live_event
+    from app.db import GuestVector
+    guest = Guest(event_id=event.id, embedding=vec(0.01), consent_text_version="t1")
+    db.add(guest)
+    db.flush()
+    db.add(GuestVector(guest_id=guest.id, kind="selfie", vector=vec(0.01)))
+    db.commit()
+    from app import matching
+    matching.match_guest(db, guest)
+    db.commit()
+    old_token = guest.token  # a link printed or saved before the edge existed
+    link = make_link(edge_url, tmp_path, vec(0.0), "old")
+    assert run_link(link, lambda: feed(edge_url, old_token)[0] == 200 and len(feed(edge_url, old_token)[1]["items"]) == 1)
+
+
+def test_download_all_makes_a_real_zip_on_the_phone(edge_url, live_event, tmp_path):
+    import zipfile
+    from playwright.sync_api import sync_playwright
+    event, mine, _ = live_event
+    link, token = _matched_guest(edge_url, event, tmp_path)
+    with sync_playwright() as p:
+        browser = getattr(p, os.environ.get("SNAP_TEST_ENGINE", "chromium")).launch()
+        page = browser.new_page(viewport={"width": 390, "height": 844}, accept_downloads=True)
+        page.goto(f"{edge_url}/g#g={token}")
+        page.wait_for_selector(".tile img")
+        page.click("#downloadAllBtn")
+        with page.expect_download(timeout=30000) as dl:
+            page.click('[data-size="web"]')
+        path = tmp_path / "photos.zip"
+        dl.value.save_as(path)
+        browser.close()
+    with zipfile.ZipFile(path) as z:
+        assert z.testzip() is None
+        names = z.namelist()
+        assert len(names) == 1 and z.read(names[0])[:3] == b"\xff\xd8\xff"

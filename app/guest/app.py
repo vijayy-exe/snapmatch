@@ -36,6 +36,7 @@ from ..web import rate_limit, record_hit, render
 from ..zipstream import stream_zip
 
 CONSENT_VERSION = "2026-12-v2"  # change this whenever the wording a guest agrees to changes
+CONSENT_VERSION_EDGE = "2026-12-v3-edge"  # the edge page: the selfie waits online up to 24 h
 MAX_SELFIE_BYTES = 12 * 1024 * 1024
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 log = logging.getLogger("snapmatch.guest")

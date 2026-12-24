@@ -271,7 +271,7 @@ class EdgeLink(threading.Thread):
         return True
 
     def handle_job(self, event_id: int, public_id: str, job: dict) -> None:
-        from .guest.app import _FAIL_PRIORITY, _check_frame, _existing_guest, CONSENT_VERSION, visible_match_count
+        from .guest.app import _FAIL_PRIORITY, _check_frame, _existing_guest, CONSENT_VERSION_EDGE, visible_match_count
         job_id = str(job["id"])
         with SessionLocal() as db:
             done = db.get(EdgeJob, job_id)
@@ -307,7 +307,7 @@ class EdgeLink(threading.Thread):
                 embedding = to_bytes(np.mean(np.stack(good), axis=0))
                 guest = _existing_guest(db, event_id, embedding)
                 if guest is None:
-                    guest = Guest(event_id=event_id, embedding=embedding, consent_text_version=CONSENT_VERSION)
+                    guest = Guest(event_id=event_id, embedding=embedding, consent_text_version=CONSENT_VERSION_EDGE)
                     db.add(guest)
                     db.flush()
                     db.add(GuestVector(guest_id=guest.id, kind="selfie", vector=embedding))

@@ -593,6 +593,69 @@
     if (btn && !zipBusy) downloadZip(btn.dataset.size);
   });
 
+  // On the edge (docs/20-edge.md) the zip is made here on the phone, 50 photos per file:
+  // the free Worker has about 10 ms of CPU per request, far too little to zip.
+  const CRC_TABLE = (() => {
+    const tbl = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      tbl[n] = c >>> 0;
+    }
+    return tbl;
+  })();
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function storedZip(files) { // JPEGs do not shrink, so "stored" (no compression) is right
+    const enc = new TextEncoder();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name);
+      const crc = crc32(f.data);
+      const local = new DataView(new ArrayBuffer(30));
+      [[0, 0x04034b50, 4], [4, 20, 2], [12, 0x21, 2], [14, crc, 4], [18, f.data.length, 4], [22, f.data.length, 4], [26, name.length, 2]]
+        .forEach(([at, v, n]) => (n === 4 ? local.setUint32(at, v, true) : local.setUint16(at, v, true)));
+      parts.push(local.buffer, name, f.data);
+      const dir = new DataView(new ArrayBuffer(46));
+      [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [14, 0x21, 2], [16, crc, 4], [20, f.data.length, 4], [24, f.data.length, 4], [28, name.length, 2], [42, offset, 4]]
+        .forEach(([at, v, n]) => (n === 4 ? dir.setUint32(at, v, true) : dir.setUint16(at, v, true)));
+      central.push(dir.buffer, name);
+      offset += 30 + name.length + f.data.length;
+    }
+    const size = central.reduce((a, b) => a + b.byteLength, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, files.length, true);
+    end.setUint16(10, files.length, true);
+    end.setUint32(12, size, true);
+    end.setUint32(16, offset, true);
+    return new Blob(parts.concat(central, [end.buffer]), { type: "application/zip" });
+  }
+  async function zipOnPhone(text) {
+    const all = Array.from(photos.values()).concat(waiting);
+    const base = (info.name || "photos").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "photos";
+    const BATCH = 50;
+    let got = 0;
+    for (let start = 0, part = 1; start < all.length; start += BATCH, part++) {
+      const files = [];
+      for (const it of all.slice(start, start + BATCH)) {
+        let res = await fetch(it.web);
+        if (res.status === 403) { drop(res); await refresh(true); res = await fetch((photos.get(it.id) || it).web); }
+        if (!res.ok) { drop(res); continue; }
+        const data = new Uint8Array(await res.arrayBuffer());
+        got += data.length;
+        files.push({ name: `${base}-${String(start + files.length + 1).padStart(3, "0")}.jpg`, data });
+        text.textContent = t("g7_received", { size: size(got) });
+      }
+      if (files.length) saveBlob(storedZip(files), all.length > BATCH ? `${base}-part${part}.zip` : `${base}.zip`);
+    }
+  }
+
   async function downloadZip(which) {
     const buttons = $("downloadSheetBody").querySelectorAll("[data-size]");
     const box = $("zipProgress");
@@ -603,6 +666,19 @@
     box.hidden = false;
     bar.classList.add("indeterminate");
     text.textContent = t("g7_starting");
+    if (edgeMode) {
+      try {
+        await zipOnPhone(text);
+        window.closeSheet("downloadSheet");
+        window.showToast(t("g7_done"), "success");
+      } catch (e) {
+        bar.classList.remove("indeterminate");
+        text.textContent = t("g7_error");
+      }
+      zipBusy = false;
+      buttons.forEach((b) => { b.disabled = false; });
+      return;
+    }
     try {
       let res;
       for (let attempt = 0; ; attempt++) {

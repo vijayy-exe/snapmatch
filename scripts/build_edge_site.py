@@ -67,7 +67,7 @@ def build(out: Path, organiser: str = "", contact: str = "") -> list[str]:
                              default_lang=DEFAULT_LANGUAGE, accent_style="", organiser_name=organiser,
                              relay_origin="", edge=True),
         "g.html": render("gallery.html", i18n=strings, default_lang=DEFAULT_LANGUAGE, edge=True),
-        "privacy.html": render("privacy.html", organiser_name=organiser, contact=contact),
+        "privacy.html": render("privacy.html", organiser_name=organiser, contact=contact, edge=True),
     }
     for name, html in pages.items():
         (out / name).write_text(html, encoding="utf-8")

@@ -171,5 +171,6 @@
   "edge_no_face": "We could not use that selfie. Please take a new one.",
   "edge_failed": "Something went wrong with your selfie. Please take a new one.",
   "edge_retake": "Take a new selfie",
-  "edge_connecting": "Connecting… this page keeps trying by itself. Check you have internet."
+  "edge_connecting": "Connecting… this page keeps trying by itself. Check you have internet.",
+  "g1_privacy_1_edge": "We turn it into a face pattern and compare that with this event's photos. Your selfie waits privately online until the organiser's laptop has checked it, then it is deleted, always within 24 hours."
 }

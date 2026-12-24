@@ -61,7 +61,8 @@
       <section class="g1-privacy">
         <h2 data-i18n="g1_privacy_title">{{ en.g1_privacy_title }}</h2>
         <ul>
-          <li data-i18n="g1_privacy_1">{{ en.g1_privacy_1 }}</li>
+          {% set privacy_1 = "g1_privacy_1_edge" if edge else "g1_privacy_1" %}
+          <li data-i18n="{{ privacy_1 }}">{{ en[privacy_1] }}</li>
           <li data-i18n="g1_privacy_2">{{ en.g1_privacy_2 }}</li>
           <li data-i18n="g1_privacy_3">{{ en.g1_privacy_3 }}</li>
         </ul>

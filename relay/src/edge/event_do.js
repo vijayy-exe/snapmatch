@@ -54,6 +54,7 @@ export class EventDO extends DurableObject {
       create table if not exists matches (gid integer, photo integer, seq integer, primary key (gid, photo));
       create table if not exists nonces (n text primary key, ts integer);
       create table if not exists usage (d text, k text, n integer, primary key (d, k));
+      create table if not exists hidden (gid integer, photo integer, primary key (gid, photo));
     `);
   }
 
@@ -190,6 +191,15 @@ export class EventDO extends DurableObject {
     if (op === "feed" && request.method === "GET") return this.feed(request, url, g, now);
     if (op === "job" && request.method === "GET") return json(this.jobState(g, now));
     if (op === "delete" && request.method === "POST") return this.deleteGuest(g);
+    if (op === "reset-link" && request.method === "POST") return this.resetLink(g);
+    if (op === "hidden" && request.method === "GET") return this.hiddenList(g, now);
+    const hide = op.match(/^(hide|unhide)\/(\d{1,12})$/);
+    if (hide && request.method === "POST") {
+      if (g.gid == null) return json({ error: "not_found" }, 404);
+      if (hide[1] === "hide") this.sql.exec("insert or ignore into hidden (gid, photo) values (?, ?)", g.gid, Number(hide[2]));
+      else this.sql.exec("delete from hidden where gid = ? and photo = ?", g.gid, Number(hide[2]));
+      return json({ ok: true });
+    }
     return json({ error: "not_on_edge", message: "This is not available yet." }, 501);
   }
 
@@ -212,7 +222,8 @@ export class EventDO extends DurableObject {
     let rows = [];
     if (g.gid != null) {
       rows = this.sql.exec(`select m.photo as id, m.seq as seq, p.w as w, p.h as h from matches m
-                            join photos p on p.id = m.photo where m.gid = ? and p.thumb = 1 order by m.seq`, g.gid).toArray();
+                            join photos p on p.id = m.photo where m.gid = ? and p.thumb = 1
+                            and m.photo not in (select photo from hidden where gid = m.gid) order by m.seq`, g.gid).toArray();
     }
     const cursor = rows.reduce((a, r) => Math.max(a, r.seq), 0);
     const tag = `"${await sha256hex(`${cursor}/${rows.length}/${edge.state}/${edge.laptop_online}/${info.v || 0}/${Math.floor(now / 3600_000 / 3)}`)}"`.slice(0, 26) + '"';
@@ -235,12 +246,40 @@ export class EventDO extends DurableObject {
     }, 200, { etag: tag });
   }
 
+  async signed(id, variant, now) {
+    const pid = this.publicId();
+    const exp = (Math.floor(now / 1000 / 10800) + 2) * 10800;
+    return `/i/${pid}/${id}/${variant}?exp=${exp}&sig=${await hmac(this.env.EDGE_SECRET, `img/${pid}/${id}/${variant}/${exp}`)}`;
+  }
+
+  async hiddenList(g, now) {
+    if (g.gid == null) return json({ items: [] });
+    const rows = this.sql.exec("select photo from hidden where gid = ? order by photo", g.gid).toArray();
+    const items = [];
+    for (const r of rows) items.push({ id: r.photo, thumb: await this.signed(r.photo, "thumb", now) });
+    return json({ items });
+  }
+
+  async resetLink(g) {
+    // A new random link for the same person; the old one stops working at once.
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    const token = `e1.${this.publicId()}.${[...bytes].map((b) => b.toString(36).padStart(2, "0")).join("").slice(0, 32)}`;
+    const th = await sha256hex(token);
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("insert into guests (th, gid, sub, created) values (?, ?, ?, ?)", th, g.gid, g.sub, Date.now());
+      this.sql.exec("delete from guests where th = ?", g.th);
+    });
+    return json({ token, gallery_url: "/g#g=" + token });
+  }
+
   deleteGuest(g) {
     // "Delete my data" always works (CLAUDE.md rule 3): gone here at once, and the laptop is
     // told to delete its copy the next time it asks.
     this.ctx.storage.transactionSync(() => {
       if (g.gid != null) {
         this.sql.exec("delete from matches where gid = ?", g.gid);
+        this.sql.exec("delete from hidden where gid = ?", g.gid);
         this.sql.exec("delete from guests where gid = ?", g.gid);
         const pending = JSON.parse(this.meta("deleted_gids") || "[]");
         pending.push(g.gid);
