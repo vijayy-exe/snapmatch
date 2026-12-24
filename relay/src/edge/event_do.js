@@ -72,7 +72,7 @@ export class EventDO extends DurableObject {
   }
   publicId() { return this.meta("public_id"); }
   laptopOnline(now) {
-    if (now - Number(this.meta("laptop_seen") || 0) < ONLINE_MS) return true;
+    if (now - this.lastSeen() < ONLINE_MS) return true;
     // The laptop's WebSocket pings are answered without waking this object (not billed);
     // the time of the last one says the laptop is still there.
     for (const ws of this.ctx.getWebSockets("laptop")) {
@@ -89,14 +89,47 @@ export class EventDO extends DurableObject {
   webSocketMessage() { /* the laptop only listens; its pings are auto-answered */ }
   webSocketClose(ws, code) { try { ws.close(code, "bye"); } catch (e) { /* already closed */ } }
   limits() { return { ...DEFAULT_LIMITS, ...(this.info()?.limits || {}) }; }
+  // Counters live in memory and are saved at most every 30 s: the free plan allows 100,000
+  // rows written a day per account, and one write per feed request would use most of it.
+  // Per-minute counters stay in memory only.
   bump(key, now, n = 1) {
-    this.sql.exec(`insert into usage (d, k, n) values (?, ?, ?)
-                   on conflict (d, k) do update set n = n + excluded.n`, key.startsWith("m:") ? minute(now) : day(now), key, n);
+    const d = key.startsWith("m:") ? minute(now) : day(now);
+    this.pending ||= new Map();
+    const k = d + "|" + key;
+    this.pending.set(k, (this.pending.get(k) || 0) + n);
+    if (now - (this.flushedAt || 0) > 30_000) this.flushUsage(now);
+  }
+  flushUsage(now) {
+    if (!this.pending) return;
+    const thisMinute = minute(now) + "|";
+    for (const [k, n] of [...this.pending]) {
+      const cut = k.indexOf("|");
+      const d = k.slice(0, cut);
+      const key = k.slice(cut + 1);
+      if (key.startsWith("m:")) {
+        if (!k.startsWith(thisMinute)) this.pending.delete(k);
+        continue;
+      }
+      this.sql.exec(`insert into usage (d, k, n) values (?, ?, ?)
+                     on conflict (d, k) do update set n = n + excluded.n`, d, key, n);
+      this.pending.delete(k);
+    }
+    this.flushedAt = now;
   }
   used(key, now) {
-    const row = this.sql.exec("select n from usage where d = ? and k = ?", key.startsWith("m:") ? minute(now) : day(now), key).toArray()[0];
-    return row ? row.n : 0;
+    const d = key.startsWith("m:") ? minute(now) : day(now);
+    const row = key.startsWith("m:") ? null : this.sql.exec("select n from usage where d = ? and k = ?", d, key).toArray()[0];
+    return (row ? row.n : 0) + ((this.pending && this.pending.get(d + "|" + key)) || 0);
   }
+  // The laptop's last request: saved at most every 10 s (rows written, see bump).
+  seenLaptop(now) {
+    this.seen = now;
+    if (now - Number(this.savedSeen || 0) > 10_000) {
+      this.setMeta("laptop_seen", now);
+      this.savedSeen = now;
+    }
+  }
+  lastSeen() { return Math.max(this.seen || 0, Number(this.meta("laptop_seen") || 0)); }
 
   async tokenFor(submissionId) {
     const pid = this.publicId();
@@ -337,7 +370,7 @@ export class EventDO extends DurableObject {
     if (op === "claim") return this.claim(request, bodyBytes, body, url, now);
     const problem = await this.verify(request, bodyBytes, now);
     if (problem) return json({ error: problem }, problem === "not_holder" ? 409 : 401);
-    this.setMeta("laptop_seen", now);
+    this.seenLaptop(now);
     if (op === "ws") {
       // A doorbell: the edge says "job" the moment a selfie arrives (docs/20-edge.md).
       if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") return json({ error: "upgrade" }, 426);
@@ -370,7 +403,7 @@ export class EventDO extends DurableObject {
     const ownerHash = await sha256hex(`owner/${String(body.owner_code || "")}`);
     if (String(body.owner_code || "").length < 16) return json({ error: "owner_code" }, 400);
     if (holder && holder !== pub) {
-      if (!body.takeover) return json({ error: "held", message: "Another laptop is running this event.", holder_seen: Number(this.meta("laptop_seen") || 0) }, 409);
+      if (!body.takeover) return json({ error: "held", message: "Another laptop is running this event.", holder_seen: this.lastSeen() }, 409);
       if (!sameText(ownerHash, this.meta("owner_hash"))) return json({ error: "owner_code" }, 403);
     }
     if (!holder && this.meta("owner_hash") && !sameText(ownerHash, this.meta("owner_hash"))) return json({ error: "owner_code" }, 403);
@@ -480,9 +513,15 @@ export class EventDO extends DurableObject {
       for (const list of lists) {
         const gid = Number(list.gid);
         if (!Number.isInteger(gid)) continue;
-        this.sql.exec("delete from matches where gid = ?", gid);
+        // Write only what changed (reads are cheap, writes are the scarce free allowance).
+        const have = new Map(this.sql.exec("select photo, seq from matches where gid = ?", gid).toArray().map((r) => [r.photo, r.seq]));
+        const want = new Map();
         for (const p of (list.photos || []).slice(0, 5000)) {
-          if (Number.isInteger(p.id) && Number.isInteger(p.seq)) this.sql.exec("insert or replace into matches (gid, photo, seq) values (?, ?, ?)", gid, p.id, p.seq);
+          if (Number.isInteger(p.id) && Number.isInteger(p.seq)) want.set(p.id, p.seq);
+        }
+        for (const [photo] of have) if (!want.has(photo)) this.sql.exec("delete from matches where gid = ? and photo = ?", gid, photo);
+        for (const [photo, seq] of want) {
+          if (have.get(photo) !== seq) this.sql.exec("insert or replace into matches (gid, photo, seq) values (?, ?, ?)", gid, photo, seq);
         }
       }
     });

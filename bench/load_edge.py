@@ -93,9 +93,24 @@ def guest(edge: str, pid: str, n: int) -> None:
             if state in ("matched", "no_match", "no_face", "failed", "expired"):
                 with lock:
                     results.append({"n": n, "state": state, "seconds": round(time.time() - sent, 1)})
+                if IMAGES:
+                    # Like a guest: the first screen of thumbnails, then a few photos opened.
+                    status, raw = req("GET", f"{edge}/api/g/feed?since=0", headers={"X-Guest-Token": token}, kind="feed")
+                    items = json.loads(raw)["items"] if status == 200 else []
+                    for it in items[:40]:
+                        req("GET", absolute(edge, it["thumb"]), kind="thumb")
+                    for it in items[:5]:
+                        req("GET", absolute(edge, it["web"]), kind="web")
                 return
     with lock:
         results.append({"n": n, "state": "lost:" + state, "seconds": None})
+
+
+IMAGES = True
+
+
+def absolute(edge, url):
+    return url if url.startswith("http") else edge + url
 
 
 def p95(xs):
@@ -110,7 +125,10 @@ def main() -> int:
     ap.add_argument("--guests", type=int, default=300)
     ap.add_argument("--window", type=float, default=300)
     ap.add_argument("--out", default=str(ROOT / "evidence" / "edge-stage5"))
+    ap.add_argument("--no-images", action="store_true", help="skip loading thumbnails and photos")
     args = ap.parse_args()
+    global IMAGES
+    IMAGES = not args.no_images
     if "staging" not in args.edge and "127.0.0.1" not in args.edge:
         raise SystemExit("load tests run against staging or a local edge only")
     threads = []
