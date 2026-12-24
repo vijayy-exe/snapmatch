@@ -8,9 +8,9 @@ SnapMatch: a desktop app an organiser runs on their own laptop for an event. Gue
 Read first: `docs/11-product-v2.md` (architecture), `docs/13-screens.md`, `docs/14-guest-delivery.md`, `docs/16-performance-test-plan.md`. Task list: `BUILD_PLAN.md`. Docs 11 to 19 win over docs 01 to 10 where they conflict.
 
 ## Hard rules
-1. **Zero cost.** No paid services, APIs or tiers. Allowed free: dlib, SQLite, local disk, Cloudflare quick tunnel, Cloudflare Workers free plan (relay), GitHub and GitHub Actions free, the organiser's own SMTP. Ask Vijay before adding any external service.
+1. **Zero cost.** No paid services, APIs or tiers. Allowed free: dlib, SQLite, local disk, Cloudflare quick tunnel, Cloudflare Workers free plan (relay and the edge: Worker, Durable Objects, static assets), GitHub and GitHub Actions free, the organiser's own SMTP. Ask Vijay before adding any external service.
 2. **Face models**: dlib only, `shape_predictor_5_face_landmarks.dat` and `dlib_face_recognition_resnet_model_v1.dat`. No InsightFace pretrained models (non commercial licence), no 68 point dlib model.
-3. **Privacy**: never write a selfie image to disk, temp files, logs or crash reports. Store only the face vector. Never log emails, tokens or vectors. Guest tokens travel in the URL fragment or the `X-Guest-Token` header, never in a path or query string seen by the relay. "Delete my data" and "Reset my link" always work. Retention purge must keep working. Strip GPS and EXIF from guest uploads and from generated variants.
+3. **Privacy**: never write a selfie image to disk, temp files, logs or crash reports on the laptop. On the edge (docs/20-edge.md) a selfie waits in private storage until the laptop confirms it, always deleted within 24 h; matched photos are kept there as thumb and 1600 px copies only, never originals. No Cloudflare token or shared secret ever goes in the app; the laptop signs with its own Ed25519 key. Store only the face vector. Never log emails, tokens or vectors. Guest tokens travel in the URL fragment or the `X-Guest-Token` header, never in a path or query string seen by the relay. "Delete my data" and "Reset my link" always work. Deleting an event's data needs the organiser's confirmation (`python -m app.tools.purge`); nothing deletes on its own. Strip GPS and EXIF from guest uploads and from generated variants.
 4. Guests only see photos they matched, uploaded, or (shared album mode) approved guest photos. Image URLs are signed and checked on every request.
 5. **Two listeners**: guest app and admin app on separate ports. Admin is bound to 127.0.0.1 and is never tunnelled. No admin route may exist on the guest app.
 6. One app process plus a face process pool. SQLite in WAL mode; only the main process writes. The database is the job queue. No Redis, Celery, or Docker requirement.
@@ -63,3 +63,14 @@ Quick tunnels: hostname changes each start, 200 in flight requests then 429, no 
 - Small commits; run `pytest -q` before each commit.
 - Measure, do not guess: performance claims go in docs/16 with the machine and date.
 - Mark guesses as assumptions in docs. Do not invent facts or prices.
+
+## Guest path on the edge (docs/20-edge.md, progress in docs/EDGE_PROGRESS.md)
+`SNAP_GUEST_PATH=edge` plus `SNAP_EDGE_URL`: guests use an always-on Cloudflare edge (static
+page + Worker in `relay/src/edge`, config `relay/wrangler.edge.toml`); the laptop connects out
+(`app/edge.py`, HTTPS polling plus a WebSocket doorbell). Promise, in these words only:
+"The page always opens while the guest has internet and Cloudflare is up. Photos already
+matched always open until the event expires. NEW matches need the laptop awake and online.
+If it is not, the selfie waits safely and is matched when it returns." Free plan limits
+(checked 24 Dec 2026): Workers 100k requests/day, DO 100k requests/day, reset 00:00 UTC.
+Check the event: `python -m app.tools.check_event`. Load tests only on staging, never on an
+event day: `bench/load_edge.py`.

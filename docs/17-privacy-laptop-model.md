@@ -59,3 +59,19 @@ Without email or liveness, a person with a good photo of someone else (for examp
 
 ## Tests
 See doc 16, B10.
+
+## The edge (consent version 2026-12-v3-edge, added 24 Dec 2026)
+When guests join through the edge (docs/20-edge.md) two things are stored online with
+Cloudflare, both approved by Vijay in the edge brief:
+1. The selfie waits in private storage until the laptop confirms it has checked it, then it
+   is deleted; a job that is never collected is deleted after 24 hours. On the laptop the
+   selfie is still used in memory only.
+2. The photos a guest matched are kept as thumb (400 px) and 1600 px copies, never the
+   originals, until the event's photos are removed.
+The edge stores only the SHA-256 of each guest token. Logs carry no tokens, selfies, face
+data or emails. Cloudflare is a processor for the organiser. Guest notice text (en):
+"We turn it into a face pattern and compare that with this event's photos. Your selfie waits
+privately online until the organiser's laptop has checked it, then it is deleted, always
+within 24 hours." The privacy page adds that matched photos are kept online as small and
+phone-size copies, never the originals. Guests who joined on the edge are recorded with
+consent_text_version 2026-12-v3-edge.

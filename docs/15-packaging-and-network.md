@@ -90,3 +90,12 @@ The relay stores no personal data: event id, title, tunnel address, install id. 
 - Dashboard: "Back up now" to any folder or external drive (SQLite online backup API plus photo files).
 - "Export event" to a zip that another SnapMatch install can import (for moving to a better laptop).
 - "Delete event" removes the event folder and rows, then confirms the disk space freed.
+
+### Mode D: always-on edge (added 24 Dec 2026, recommended once deployed)
+Phone → Cloudflare edge (static page, Worker, Durable Objects) ← laptop connects out on 443.
+No inbound tunnel, so a sleeping laptop, a changed Wi-Fi or a blocked tunnel no longer stops
+the QR from opening. Design: docs/20-edge.md. Progress and proof: docs/EDGE_PROGRESS.md.
+Promise: "The page always opens while the guest has internet and Cloudflare is up. Photos
+already matched always open until the event expires. NEW matches need the laptop awake and
+online. If it is not, the selfie waits safely and is matched when it returns."
+Turn on: `SNAP_GUEST_PATH=edge`, `SNAP_EDGE_URL=https://<worker>.workers.dev` (or own domain).

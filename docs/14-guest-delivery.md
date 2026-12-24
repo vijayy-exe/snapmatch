@@ -88,3 +88,20 @@ Grid images load in batches of 24 as they scroll into view, so one guest never h
 - A photo added on the laptop appears in a matching guest's open gallery within 60 s at p95 when the queue is under 100 photos.
 - Closing the browser, restarting the laptop (new tunnel URL), and scanning the QR again opens the same gallery on the same phone.
 - The relay never receives a guest token (check its request logs in a test).
+
+## On the edge (added 24 Dec 2026; design in docs/20-edge.md)
+With `SNAP_GUEST_PATH=edge` the same pages are served as static files from Cloudflare (they
+do not run the Worker, so they open even when the API is over its daily limit). Differences:
+- The selfie goes to the edge, which answers at once with the guest's link ("Got your
+  selfie. Finding your photos now."). The laptop collects it, matches it, and sends the
+  result and the photos back. Same `submission_id` sent twice = one job, one guest.
+- If the edge is busy (429), the page keeps the selfie on the phone and sends it again by
+  itself, saying so.
+- The gallery checks for news every 15 s, growing to 60 s while nothing changes, and only
+  while the page is visible. It shows the edge state: received, laptop offline, no match,
+  no face, failed.
+- "Download all" builds the zip on the phone (stored, not compressed, 50 photos per file);
+  the free Worker has too little CPU to zip.
+- Not on the edge yet: guest uploads, "Is this you?" candidates, email. They stay off.
+- Old printed QRs (/e/<public_id>) and old links (#g=<token>) keep working: the laptop
+  sends the SHA-256 of each existing token to the edge's directory.

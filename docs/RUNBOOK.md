@@ -39,3 +39,25 @@ Also: `start.sh` (starts it, never a second copy), `stop.sh`, `backup.sh`, same 
   lists them; `--delete ID --yes` deletes one, only if it is past its keep-until date.
 - Organiser pages only ever open on this Mac (127.0.0.1). Never share that address.
 - Logs: `~/Library/Logs/SnapMatch/`. Backups: `~/SnapMatchBackups/`.
+
+## Edge: going live (one page; Vijay does steps 1-3 once)
+1. Deploy production (first time only, needs Vijay's yes):
+   `cd relay && python ../scripts/build_edge_site.py && npx wrangler deploy -c wrangler.edge.toml`
+   then `openssl rand -hex 32 > ~/SnapMatchLive/edge.secret && chmod 600 ~/SnapMatchLive/edge.secret`
+   and `npx wrangler secret put EDGE_SECRET -c wrangler.edge.toml < ~/SnapMatchLive/edge.secret`.
+   Undo: `npx wrangler rollback -c wrangler.edge.toml`, or set SNAP_GUEST_PATH back to tunnel.
+2. Live config (~/SnapMatchLive/env): `SNAP_GUEST_PATH=edge` and
+   `SNAP_EDGE_URL=https://snapmatch-edge.vijay-snapmatch.workers.dev`. Restart with scripts/live/start.sh.
+3. Print the QR from the dashboard (it then points at the edge address). Old printed QRs on
+   the relay keep working while the relay runs.
+Every event day:
+- Morning: `python -m app.tools.check_event` must end READY TO SCAN (needs a live event
+  named "Check (test only)" for the full-path line).
+- Dashboard dot says "Ready to scan". "Not ready" = this laptop cannot reach the edge;
+  guests can still open the page and send selfies, which wait (up to 24 h).
+- Laptop lid: keep it open and on power. If it sleeps, matching pauses and resumes by itself.
+- No load tests or staging tests on the event day (same daily allowance).
+If guests see "Lots of guests right now": the daily free request limit is near. Matched
+photos are served by the Worker. The page itself (static) still opens and the selfie waits on
+the phone; photos open again when the limit resets at 05:30 IST. See docs/EDGE_PROGRESS.md
+for the measured requests per event and the paid plan decision.
