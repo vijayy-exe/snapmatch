@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import time
 import secrets
 import shutil
 from contextlib import asynccontextmanager
@@ -325,6 +326,8 @@ def link_health(db: Session) -> dict:
     (settings.start_tunnel off), since neither is reachable from the internet."""
     if network.get_network_mode(db) == "lan":
         return {"state": "local", "label": "Local only", "url": network.lan_ip()}
+    if settings.guest_path == "edge":
+        return edge_health()
     manager = tunnel.get_active_manager()
     if not manager:
         return {"state": "local", "label": "Local only", "url": None}
@@ -342,6 +345,27 @@ def link_health(db: Session) -> dict:
     if manager.status == "starting":
         return {"state": "starting", "label": "Starting", "url": manager.current_url}
     return {"state": "offline", "label": "Offline", "url": None}
+
+
+def edge_health() -> dict:
+    """The header dot on the edge path (docs/20-edge.md), in plain words."""
+    from .. import edge
+    link = edge.active()
+    if link is None:
+        return {"state": "offline", "label": "Not ready", "url": None, "help": "The link to the guest page is not running. Restart SnapMatch."}
+    st = link.state
+    if st.held_elsewhere:
+        return {"state": "offline", "label": "Not ready", "url": None,
+                "help": "Another laptop is running this event. Close SnapMatch there, or take the event over on purpose."}
+    if st.connected and time.time() - st.last_ok < 90:
+        waiting = f" {st.queue} selfie(s) waiting." if st.queue else ""
+        bell = "" if any(d.up for d in link.doorbells.values()) else " (checking every 5 s: the instant link is blocked here)"
+        return {"state": "online", "label": "Ready to scan", "url": settings.edge_url,
+                "help": f"Guests open the page online, whether or not this laptop is on.{waiting}{bell}"}
+    return {"state": "offline", "label": "Not ready", "url": settings.edge_url,
+            "help": "This laptop cannot reach the guest page right now"
+                    + (f" ({st.last_error})" if st.last_error else "")
+                    + ". Guests can still open it and send selfies; they wait safely until this laptop is back online."}
 
 
 def system_health(db: Session) -> dict:

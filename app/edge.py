@@ -36,7 +36,8 @@ from .faces import from_bytes, to_bytes
 
 log = logging.getLogger("snapmatch.edge")
 
-POLL_IDLE_SECONDS = 5.0
+POLL_IDLE_SECONDS = 5.0       # no doorbell (WebSocket blocked): poll the edge this often
+DOORBELL_IDLE_SECONDS = 60.0  # doorbell up: one safety poll a minute
 RECONCILE_SECONDS = 20.0
 INFO_EVERY_SECONDS = 600.0
 UPLOADS_PER_ROUND = 6
@@ -91,15 +92,26 @@ class EdgeClient:
         self.key = key
         self.timeout = timeout
 
+    def signed_headers(self, method: str, path: str, payload: bytes = b"") -> dict:
+        ts = str(int(time.time() * 1000))
+        nonce = b64url(secrets.token_bytes(12))
+        message = "\n".join([method, path, ts, nonce, sha256hex(payload)]).encode()
+        return {"X-Snap-Install": self.key.install_id, "X-Snap-Ts": ts, "X-Snap-Nonce": nonce,
+                "X-Snap-Sig": self.key.sign(message)}
+
+    def doorbell(self, public_id: str):
+        """A WebSocket on which the edge says "job" when a selfie arrives."""
+        from websockets.sync.client import connect
+        path = f"/api/laptop/{public_id}/ws"
+        url = ("wss://" if self.base.startswith("https") else "ws://") + self.base.split("://", 1)[1] + path
+        return connect(url, additional_headers=self.signed_headers("GET", path), user_agent_header="SnapMatch-laptop",
+                       open_timeout=20, close_timeout=5, ping_interval=None, max_size=2 ** 16)
+
     def call(self, method: str, public_id: str, op: str, body: dict | None = None, query: str = "",
              raw: bytes | None = None) -> dict | bytes:
         path = f"/api/laptop/{public_id}/{op}" + (f"?{query}" if query else "")
         payload = raw if raw is not None else (json.dumps(body).encode() if body is not None else b"")
-        ts = str(int(time.time() * 1000))
-        nonce = b64url(secrets.token_bytes(12))
-        message = "\n".join([method, path, ts, nonce, sha256hex(payload)]).encode()
-        headers = {"X-Snap-Install": self.key.install_id, "X-Snap-Ts": ts, "X-Snap-Nonce": nonce,
-                   "X-Snap-Sig": self.key.sign(message), "User-Agent": "SnapMatch-laptop"}
+        headers = {**self.signed_headers(method, path, payload), "User-Agent": "SnapMatch-laptop"}
         if raw is not None:
             headers["Content-Type"] = "image/jpeg"
         elif body is not None:
@@ -148,11 +160,16 @@ class EdgeLink(threading.Thread):
         self._last_reconcile: dict[int, float] = {}
         self._last_info: dict[int, float] = {}
         self._failures = 0
+        self.parallel = max(1, pool.pool_sizes()[1])
+        self.doorbells: dict[str, Doorbell] = {}
+        self.use_doorbell = True
 
     # ---------- loop ----------
     def stop(self) -> None:
         self._stop_event.set()
         self._wake.set()
+        for d in self.doorbells.values():
+            d.stopped.set()
 
     def wake(self) -> None:
         """Something changed here (an event went live, photos were matched): act now."""
@@ -167,7 +184,8 @@ class EdgeLink(threading.Thread):
                 self.state.connected = True
                 self.state.last_ok = time.time()
                 self.state.last_error = ""
-                delay = 0.2 if busy else POLL_IDLE_SECONDS
+                rung = bool(self.doorbells) and all(d.up for d in self.doorbells.values())
+                delay = 0.2 if busy else (DOORBELL_IDLE_SECONDS if rung else POLL_IDLE_SECONDS)
             except (OSError, EdgeError) as e:
                 # Never give up: back off with jitter, at most 15 s apart, and try again.
                 self._failures += 1
@@ -192,6 +210,9 @@ class EdgeLink(threading.Thread):
         for event_id, public_id in self.live_events():
             if not self.ensure_claimed(event_id, public_id):
                 continue
+            if self.use_doorbell and (public_id not in self.doorbells or not self.doorbells[public_id].is_alive()):
+                self.doorbells[public_id] = Doorbell(self, public_id)
+                self.doorbells[public_id].start()
             busy |= self.take_job(event_id, public_id)
             busy |= self.send_outbox(event_id, public_id)
             now = time.time()
@@ -210,6 +231,8 @@ class EdgeLink(threading.Thread):
                 "tamil": bool(event.tamil_enabled), "guests_open": bool(event.guests_open), "status": event.status,
                 "photo_count": photo_count, "accent": tokens.accent, "on_accent": tokens.on_accent,
                 "footer": bool(event.show_branding_footer), "guest_view_until": event.guest_view_until or ""}
+        if settings.edge_limits:
+            info["limits"] = json.loads(settings.edge_limits)
         if event.pin_enabled and event.guest_pin:
             info["pin_hash"] = sha256hex(f"pin/{event.public_id}/{event.guest_pin}")
         return info
@@ -260,17 +283,25 @@ class EdgeLink(threading.Thread):
 
     # ---------- selfie jobs ----------
     def take_job(self, event_id: int, public_id: str) -> bool:
-        answer = self.client.call("POST", public_id, "next", {})
+        """Lease up to one job per selfie worker in one request, and match them side by side."""
+        answer = self.client.call("POST", public_id, "next", {"max": self.parallel})
         self.state.queue = int(answer.get("queue") or 0)
         if answer.get("deleted_gids"):
             self.forget_guests(event_id, public_id, [int(g) for g in answer["deleted_gids"]])
-        job = answer.get("job")
-        if not job:
+        jobs = answer.get("jobs") or ([answer["job"]] if answer.get("job") else [])
+        if not jobs:
             return False
-        self.handle_job(event_id, public_id, job)
+        if len(jobs) == 1:
+            self.handle_job(event_id, public_id, jobs[0], send=False)
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(len(jobs), thread_name_prefix="edge-job") as ex:
+                list(ex.map(lambda j: self.handle_job(event_id, public_id, j, send=False), jobs))
+        self.send_outbox(event_id, public_id)
+        self.reconcile(event_id, public_id)
         return True
 
-    def handle_job(self, event_id: int, public_id: str, job: dict) -> None:
+    def handle_job(self, event_id: int, public_id: str, job: dict, send: bool = True) -> None:
         from .guest.app import _FAIL_PRIORITY, _check_frame, _existing_guest, CONSENT_VERSION_EDGE, visible_match_count
         job_id = str(job["id"])
         with SessionLocal() as db:
@@ -279,7 +310,8 @@ class EdgeLink(threading.Thread):
                 # Matched before, but the result never arrived: send it again, no new guest.
                 self._queue(db, event_id, "result", {"job": job_id, "state": done.state, "gid": done.guest_id})
                 db.commit()
-                self.send_outbox(event_id, public_id)
+                if send:
+                    self.send_outbox(event_id, public_id)
                 return
         reasons: list[str] = []
         good: list[np.ndarray] = []
@@ -324,8 +356,9 @@ class EdgeLink(threading.Thread):
                 self._queue(db, event_id, "result", {"job": job_id, "state": state, "gid": guest.id})
                 db.commit()
         self.state.jobs_done += 1
-        self.send_outbox(event_id, public_id)
-        self.reconcile(event_id, public_id)
+        if send:
+            self.send_outbox(event_id, public_id)
+            self.reconcile(event_id, public_id)
 
     # ---------- outbox ----------
     @staticmethod
@@ -450,6 +483,45 @@ class EdgeLink(threading.Thread):
             db.commit()
         self.client.call("POST", public_id, "remove", {"guests": gids, "ack_deleted": gids})
         log.info("edge: %s guest(s) deleted their data from the edge", len(gids))
+
+
+class Doorbell(threading.Thread):
+    """One per held event: keeps a WebSocket open, pings every 20 s (answered by the edge
+    without waking it), and wakes the link when a selfie arrives. Reconnects for ever,
+    at most 15 s apart. While it is up the link polls only once a minute."""
+    daemon = True
+
+    def __init__(self, link: "EdgeLink", public_id: str) -> None:
+        super().__init__(name=f"snapmatch-doorbell-{public_id[:4]}")
+        self.link = link
+        self.public_id = public_id
+        self.up = False
+        self.stopped = threading.Event()
+
+    def run(self) -> None:
+        failures = 0
+        while not self.stopped.is_set() and not self.link._stop_event.is_set():
+            try:
+                with self.link.client.doorbell(self.public_id) as ws:
+                    self.up = True
+                    failures = 0
+                    self.link.wake()  # catch up on anything that came in while it was down
+                    last_ping = 0.0
+                    while not self.stopped.is_set() and not self.link._stop_event.is_set():
+                        if time.time() - last_ping > 20:
+                            ws.send("ping")
+                            last_ping = time.time()
+                        try:
+                            msg = ws.recv(timeout=5)
+                        except TimeoutError:
+                            continue
+                        if msg == "job":
+                            self.link.wake()
+            except Exception:  # noqa: BLE001 -- blocked, offline, closed: fall back to polling
+                pass
+            self.up = False
+            failures += 1
+            self.stopped.wait(min(BACKOFF_MAX_SECONDS, 0.5 * 2 ** failures) * (0.5 + secrets.randbelow(1000) / 1000))
 
 
 _link: EdgeLink | None = None

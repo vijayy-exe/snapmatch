@@ -69,7 +69,7 @@
   const ERROR_TEXT = {
     no_face: "g2_error_no_face", many_faces: "g2_error_many_faces", too_small: "g2_error_too_small",
     blurry: "g2_error_blurry", unreadable: "g2_error_unreadable", too_large: "g2_error_too_large",
-    rate_limit: "g2_error_rate_limit", event_closed: "g1_event_closed", wrong_pin: "g1_error_wrong_pin",
+    rate_limit: "g2_error_rate_limit", busy: "g2_error_rate_limit", event_closed: "g1_event_closed", wrong_pin: "g1_error_wrong_pin",
   };
 
   const stage = $("stepSelfie");
@@ -89,6 +89,7 @@
   // One id per selfie, sent again on every retry, so the edge never makes two jobs (or two
   // guests) from one selfie. The laptop's own server ignores it.
   let submissionId = null;
+  function drop(res) { try { if (res.body) res.body.cancel(); } catch (e) { /* nothing to free */ } }
   function newSubmissionId() {
     const b = new Uint8Array(16);
     (window.crypto || window.msCrypto).getRandomValues(b);
@@ -301,15 +302,30 @@
       stalled = setTimeout(() => { if (ctl) ctl.abort(); }, window.SNAP_SEND_TIMEOUT_MS || 60000);
       // A weak connection can drop one try: send the same selfie (same id) up to 3 times.
       let res = null;
-      for (let attempt = 0; ; attempt++) {
+      for (let attempt = 0, busy = 0; ; attempt++) {
         try {
           res = await fetch(`/api/e/${EVENT.publicId}/selfie`,
             ctl ? { method: "POST", body: form, signal: ctl.signal } : { method: "POST", body: form });
-          break;
         } catch (err) {
           if (attempt >= 2 || (ctl && ctl.signal.aborted)) throw err;
           await new Promise((r) => setTimeout(r, attempt ? 5000 : 2000));
+          continue;
         }
+        // The edge is over its limit for the moment: keep the selfie here and send it again by
+        // itself (same id), with a plain message, instead of losing it.
+        if (res.status === 429 && EVENT.edge && busy < 30) {
+          busy++;
+          drop(res);
+          clearTimeout(stalled);
+          text.textContent = t("g3_busy_waiting");
+          const wait = Math.min(120000, 1000 * (Number(res.headers.get("Retry-After")) || 30) * Math.min(busy, 4));
+          await new Promise((r) => setTimeout(r, wait));
+          try { ctl = new AbortController(); } catch (e) { ctl = null; }
+          stalled = setTimeout(() => { if (ctl) ctl.abort(); }, window.SNAP_SEND_TIMEOUT_MS || 60000);
+          attempt = -1;
+          continue;
+        }
+        break;
       }
       body = await res.json().catch(() => ({}));
       if (!res.ok) code = body.error || "generic";

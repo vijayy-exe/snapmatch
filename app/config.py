@@ -191,6 +191,10 @@ class Settings:
         # backup path) or "edge" (always-on Worker; the laptop connects out to SNAP_EDGE_URL).
         self.guest_path = _env("SNAP_GUEST_PATH", "tunnel")
         self.edge_url = _env("SNAP_EDGE_URL", "").rstrip("/")
+        # Tests only: lower per-event limits on the edge, as JSON, e.g. {"selfies_per_day": 1},
+        # to see what guests get at the limit without using up the real daily allowance.
+        self.edge_limits = _env("SNAP_EDGE_LIMITS", "")
+        self.selfie_workers = int(_env("SNAP_SELFIE_WORKERS", "0"))  # 0 = automatic (app/pool.py)
         self.start_tunnel = _env("SNAP_START_TUNNEL", "1") == "1"
         # app.launcher only (docs/15 step 7, "open the dashboard in the default
         # browser"). Found missing, not previously a setting at all, while

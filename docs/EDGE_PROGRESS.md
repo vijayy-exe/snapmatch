@@ -50,6 +50,26 @@ should touch the final product" -- so stages run on without stopping; anything t
   needs a card (subscription checkout) -- Vijay's step. Until then R2 runs locally (wrangler dev).
 - Static assets: 20,000 files, 25 MiB each on Free.
 
+## Stage 2 -- thin path done 24 Dec (commits 679d2f5, a41156f)
+- Design: docs/20-edge.md. Worker relay/src/edge (config relay/wrangler.edge.toml), laptop
+  app/edge.py, static site scripts/build_edge_site.py -> relay/edge-site (not in git).
+- R2 is NOT enabled on the account ("Please enable R2 through the Cloudflare Dashboard",
+  code 10042), so files live in Durable Object storage (relay/src/edge/blobs.js, 8 shards,
+  1.5 MB chunks). Free, no card. R2 is one uncommented binding away.
+- Staging deployed: https://snapmatch-edge-staging.vijay-snapmatch.workers.dev (version
+  7ed27661). Secret in ~/SnapMatchLive/edge-staging.secret (0600, not in git).
+- PROVEN on staging, real Cloudflare, real dlib, test copy (SNAP_TEST_EDGE): static page
+  opens and fills in the event (evidence/edge-stage2/1); selfie sent from the page, "Got your
+  selfie" (2); matched, 39 photos shown from the edge store (3); test laptop stopped, page
+  reloaded, 42 photos, 30/30 visible images loaded (4).
+- tests/test_edge_e2e.py (10 tests on wrangler dev): thin path, same submission twice = one
+  job and one guest, laptop off then on, no face, tampered signature, second laptop refused
+  until takeover with the owner code, Not me / hidden / reset link, Delete my data reaches the
+  laptop, old guest links, zip made on the phone (Chromium, WebKit, Firefox).
+- Edge consent: CONSENT_VERSION_EDGE = 2026-12-v3-edge; text g1_privacy_1_edge and the
+  privacy page's edge paragraphs. Vijay must read it before the production deploy.
+
 ## Next
-Stage 2: docs/20-edge.md, then the thin path (QR -> selfie -> laptop match -> one photo from R2)
-on wrangler dev.
+- 429/limit UX with the selfie kept on the phone; crash between match and send; 10 copies of
+  one submission at once; jobs in parallel; 300-guest load on staging; laptop WebSocket;
+  dashboard edge status and "Check my event"; runbook.

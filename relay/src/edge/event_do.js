@@ -71,7 +71,23 @@ export class EventDO extends DurableObject {
     return raw ? JSON.parse(raw) : null;
   }
   publicId() { return this.meta("public_id"); }
-  laptopOnline(now) { return now - Number(this.meta("laptop_seen") || 0) < ONLINE_MS; }
+  laptopOnline(now) {
+    if (now - Number(this.meta("laptop_seen") || 0) < ONLINE_MS) return true;
+    // The laptop's WebSocket pings are answered without waking this object (not billed);
+    // the time of the last one says the laptop is still there.
+    for (const ws of this.ctx.getWebSockets("laptop")) {
+      const t = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+      if (t && now - t.getTime() < ONLINE_MS) return true;
+    }
+    return false;
+  }
+  ringLaptop() {
+    for (const ws of this.ctx.getWebSockets("laptop")) {
+      try { ws.send("job"); } catch (e) { /* closed: the laptop also polls */ }
+    }
+  }
+  webSocketMessage() { /* the laptop only listens; its pings are auto-answered */ }
+  webSocketClose(ws, code) { try { ws.close(code, "bye"); } catch (e) { /* already closed */ } }
   limits() { return { ...DEFAULT_LIMITS, ...(this.info()?.limits || {}) }; }
   bump(key, now, n = 1) {
     this.sql.exec(`insert into usage (d, k, n) values (?, ?, ?)
@@ -168,6 +184,7 @@ export class EventDO extends DurableObject {
       this.bump("d:selfie", now);
     });
     await this.ensureAlarm(now);
+    this.ringLaptop();
     return this.received(sid, false);
   }
 
@@ -321,9 +338,17 @@ export class EventDO extends DurableObject {
     const problem = await this.verify(request, bodyBytes, now);
     if (problem) return json({ error: problem }, problem === "not_holder" ? 409 : 401);
     this.setMeta("laptop_seen", now);
+    if (op === "ws") {
+      // A doorbell: the edge says "job" the moment a selfie arrives (docs/20-edge.md).
+      if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") return json({ error: "upgrade" }, 426);
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1], ["laptop"]);
+      this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
     switch (op) {
       case "sync": return this.sync(body);
-      case "next": return this.next(now);
+      case "next": return this.next(now, body);
       case "frame": return this.frame(url);
       case "renew": return this.renew(body, now);
       case "result": return this.result(body, now);
@@ -379,17 +404,18 @@ export class EventDO extends DurableObject {
     return work.then(() => json({ ok: true, deleted_gids: deleted }));
   }
 
-  next(now) {
+  next(now, body = {}) {
     // Leases that ran out go back in the queue; a job tried too often is marked failed.
     this.sql.exec("update jobs set state = 'failed', reason = 'tries', done_at = ? where state = 'leased' and lease_until < ? and tries >= ?", now, now, MAX_TRIES);
-    const job = this.sql.exec(`select id, frames, tries from jobs
+    const want = Math.max(1, Math.min(8, Number(body.max) || 1));
+    const rows = this.sql.exec(`select id, frames, tries from jobs
       where (state = 'received' or (state = 'leased' and lease_until < ?)) and created > ?
-      order by created limit 1`, now, now - JOB_TTL_MS).toArray()[0];
-    const deleted = JSON.parse(this.meta("deleted_gids") || "[]");
-    if (!job) return json({ job: null, deleted_gids: deleted, queue: 0 });
-    this.sql.exec("update jobs set state = 'leased', lease_until = ?, tries = tries + 1 where id = ?", now + LEASE_MS, job.id);
+      order by created limit ?`, now, now - JOB_TTL_MS, want).toArray();
+    for (const job of rows) this.sql.exec("update jobs set state = 'leased', lease_until = ?, tries = tries + 1 where id = ?", now + LEASE_MS, job.id);
+    const jobs = rows.map((j) => ({ id: j.id, frames: j.frames, attempt: j.tries + 1 }));
     const queue = this.sql.exec("select count(*) as n from jobs where state in ('received', 'leased')").toArray()[0].n;
-    return json({ job: { id: job.id, frames: job.frames, attempt: job.tries + 1 }, deleted_gids: deleted, queue });
+    const deleted = JSON.parse(this.meta("deleted_gids") || "[]");
+    return json({ job: jobs[0] || null, jobs, deleted_gids: deleted, queue });
   }
 
   async frame(url) {

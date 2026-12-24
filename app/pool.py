@@ -43,7 +43,13 @@ def pool_sizes() -> tuple[int, int]:
     else:
         total = max(1, (os.cpu_count() or 2) - 1)
     selfie_workers = 1
-    photo_workers = max(1, total - 1)
+    if settings.selfie_workers:
+        selfie_workers = settings.selfie_workers
+    elif settings.guest_path == "edge" and total >= 5:
+        # On the edge, selfies arrive as a queue the laptop drains; two at a time halves the
+        # wait in a rush (docs/20-edge.md) and still leaves most cores to the photos.
+        selfie_workers = 2
+    photo_workers = max(1, total - selfie_workers)
     return photo_workers, selfie_workers
 
 

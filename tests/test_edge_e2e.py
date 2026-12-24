@@ -347,3 +347,139 @@ def test_download_all_makes_a_real_zip_on_the_phone(edge_url, live_event, tmp_pa
         assert z.testzip() is None
         names = z.namelist()
         assert len(names) == 1 and z.read(names[0])[:3] == b"\xff\xd8\xff"
+
+
+def test_daily_limit_says_busy_and_loses_nothing(edge_url, live_event, tmp_path, monkeypatch):
+    """Stage 5 test 10, with a low test limit (never the real allowance)."""
+    from app.config import settings
+    monkeypatch.setattr(settings, "edge_limits", json.dumps({"selfies_per_day": 1}))
+    event, _, _ = live_event
+    link = make_link(edge_url, tmp_path, vec(0.02), "limit")
+    link.step()
+    status, first, _ = selfie(edge_url, event.public_id, uuid.uuid4().hex)
+    assert status == 200
+    status, second, headers = selfie(edge_url, event.public_id, uuid.uuid4().hex)
+    assert status == 429 and second["error"] == "busy" and second["message"]
+    # The first guest's selfie is still matched as normal.
+    assert run_link(link, lambda: len(feed(edge_url, first["token"])[1]["items"]) == 1)
+
+
+def test_ten_copies_of_one_selfie_at_once_make_one_job(edge_url, live_event, db, tmp_path):
+    """Stage 5 test 6."""
+    from concurrent.futures import ThreadPoolExecutor
+    event, _, _ = live_event
+    link = make_link(edge_url, tmp_path, vec(0.02), "ten")
+    link.step()
+    sid = uuid.uuid4().hex
+    with ThreadPoolExecutor(10) as ex:
+        answers = list(ex.map(lambda _: selfie(edge_url, event.public_id, sid), range(10)))
+    assert all(a[0] == 200 for a in answers)
+    assert len({a[1]["token"] for a in answers}) == 1
+    run_link(link, lambda: len(feed(edge_url, answers[0][1]["token"])[1]["items"]) == 1)
+    db.expire_all()
+    assert len(db.scalars(select(EdgeJob).where(EdgeJob.event_id == event.id)).all()) == 1
+    assert len(db.scalars(select(Guest).where(Guest.event_id == event.id)).all()) == 1
+
+
+def test_crash_between_match_and_send_resends_without_a_second_guest(edge_url, live_event, db, tmp_path, monkeypatch):
+    """Stage 5 test 3: the laptop dies after saving the result, before sending it."""
+    event, _, _ = live_event
+    link = make_link(edge_url, tmp_path, vec(0.02), "crash")
+    link.step()
+    status, first, _ = selfie(edge_url, event.public_id, uuid.uuid4().hex)
+    real_send = link.send_outbox
+    calls = {"n": 0}
+
+    def dies_once(*a):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("laptop lost power")
+        return real_send(*a)
+    monkeypatch.setattr(link, "send_outbox", dies_once)
+    with pytest.raises(OSError):
+        link.take_job(event.id, event.public_id)
+    # A fresh link (the restarted app) sends what was saved.
+    monkeypatch.setattr(link, "send_outbox", real_send)
+    restarted = edge.EdgeLink(link.client, detect=fake_detect(vec(0.02)))
+    assert run_link(restarted, lambda: len(feed(edge_url, first["token"])[1]["items"]) == 1)
+    db.expire_all()
+    assert len(db.scalars(select(Guest).where(Guest.event_id == event.id)).all()) == 1
+
+
+def test_busy_edge_keeps_the_selfie_and_sends_it_by_itself(edge_url, live_event, tmp_path):
+    """The edge says 429: the page keeps the selfie, says so, and sends it again by itself."""
+    from playwright.sync_api import sync_playwright
+    event, _, _ = live_event
+    make_link(edge_url, tmp_path, vec(0.02), "busy").step()
+    state = {"n": 0, "seen": False}
+    with sync_playwright() as p:
+        browser = getattr(p, os.environ.get("SNAP_TEST_ENGINE", "chromium")).launch()
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+
+        def busy_twice(route):
+            state["n"] += 1
+            if state["n"] <= 2:
+                route.fulfill(status=429, headers={"Retry-After": "1", "Content-Type": "application/json"},
+                              body='{"error":"busy","message":"x"}')
+            else:
+                route.continue_()
+        page.route("**/api/e/*/selfie", busy_twice)
+        page.goto(f"{edge_url}/e/{event.public_id}")
+        page.wait_for_function("document.querySelector('.g1-title').textContent.length > 0")
+        page.check("#consentBox")
+        page.check("#adultBox")
+        page.click("#startSelfieBtn")
+        page.set_input_files("#selfieInput", files=[{"name": "s.jpg", "mimeType": "image/jpeg", "buffer": jpeg()}])
+        page.click("#usePhotoBtn")
+        page.wait_for_function("document.getElementById('findingText').textContent.includes('kept on this phone')", timeout=10000)
+        page.wait_for_url("**/g#g=*", timeout=20000)
+        browser.close()
+    assert state["n"] == 3
+
+
+def test_doorbell_wakes_an_idle_laptop_at_once(edge_url, live_event, tmp_path):
+    """With the WebSocket up the laptop only polls once a minute, yet a selfie is picked up
+    within seconds, because the edge rings."""
+    event, _, _ = live_event
+    link = make_link(edge_url, tmp_path, vec(0.02), "bell")
+    link.start()
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline and not (link.doorbells and all(d.up for d in link.doorbells.values())):
+            time.sleep(0.2)
+        assert link.doorbells and all(d.up for d in link.doorbells.values())
+        time.sleep(2)  # the link is now idle, waiting up to 60 s
+        status, first, _ = selfie(edge_url, event.public_id, uuid.uuid4().hex)
+        t0 = time.time()
+        while time.time() - t0 < 15 and len(feed(edge_url, first["token"])[1]["items"]) < 1:
+            time.sleep(0.5)
+        assert time.time() - t0 < 15
+    finally:
+        link.stop()
+        link.join(timeout=10)
+
+
+def test_check_my_event_passes_only_with_the_laptop_on(edge_url, db, tmp_path):
+    from app.db import EdgeEvent, EdgeGuestSync, EdgeOutbox, EdgeUpload
+    from app.tools import check_event
+    for model in (EdgeEvent, EdgeJob, EdgeOutbox, EdgeUpload, EdgeGuestSync):
+        db.query(model).delete()
+    db.commit()
+    make_organiser(db)
+    make_event(db, name="Wedding", status="live", guests_open=True)
+    make_event(db, name=check_event.CHECK_EVENT_NAME, status="live", guests_open=True)
+    key = edge.InstallKey(tmp_path / "install-check.key")
+    from app.pool import SelfieResult as R
+    link = edge.EdgeLink(edge.EdgeClient(edge_url, key), detect=lambda d: R(faces_found=1, embedding=vec(0.3), height_px=300, blur_score=500.0))
+    link.start()
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline and len(link.doorbells) < 2:
+            time.sleep(0.2)
+        results = check_event.check(edge_url, wait_seconds=30)
+    finally:
+        link.stop()
+        link.join(timeout=10)
+    failed = [what for ok, what, _ in results if not ok]
+    assert failed == [], failed
+    assert any("full path" in what for _, what, _ in results)
