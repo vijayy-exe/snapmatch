@@ -963,7 +963,10 @@ def _render_print(request: Request, name: str, event: Event, db: Session) -> HTM
 @app.get("/dashboard/events/{event_id}/qr.png")
 def event_qr(event_id: int, organiser: Organiser = Depends(current_organiser), db: Session = Depends(get_db)):
     event = event_or_404(event_id, db)
-    img = qrcode.make(links.guest_link(event.public_id, db), box_size=12, border=2)
+    # Level M (the default) and the full 4-module quiet zone the QR standard asks for: cheap
+    # phone cameras in dim halls fail far more often on a thin white border.
+    img = qrcode.make(links.guest_link(event.public_id, db), box_size=12, border=4,
+                      error_correction=qrcode.constants.ERROR_CORRECT_M)
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return Response(buf.getvalue(), media_type="image/png",
@@ -1059,7 +1062,8 @@ def wifi_qr(organiser: Organiser = Depends(current_organiser), db: Session = Dep
     ssid, password = network.get_wifi_credentials(db)
     if not ssid:
         raise HTTPException(404, "No Wi-Fi network configured yet (Settings).")
-    img = qrcode.make(network.wifi_qr_payload(ssid, password), box_size=12, border=2)
+    img = qrcode.make(network.wifi_qr_payload(ssid, password), box_size=12, border=4,
+                      error_correction=qrcode.constants.ERROR_CORRECT_M)
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return Response(buf.getvalue(), media_type="image/png")

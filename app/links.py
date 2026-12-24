@@ -34,6 +34,8 @@ def _effective_base(db: Session | None) -> str:
 def guest_link(public_id: str, db: Session | None = None) -> str:
     if db is not None and network.get_network_mode(db) == "lan":
         return _effective_base(db) + f"/e/{public_id}"
+    if settings.guest_path == "edge" and settings.edge_url:
+        return f"{settings.edge_url}/e/{public_id}"
     if settings.relay_url:
         return f"{settings.relay_url}/e/{public_id}"
     return _effective_base(db) + f"/e/{public_id}"
@@ -54,6 +56,8 @@ def gallery_redirect(token: str, public_id: str, db: Session | None = None) -> s
     changes), and otherwise a same-origin relative path, which is correct however
     the guest reached us -- tunnel hostname, LAN IP or localhost.
     """
+    if settings.guest_path == "edge" and settings.edge_url:
+        return f"{settings.edge_url}/g#g={token}"
     if db is not None and network.get_network_mode(db) == "internet" and settings.relay_url:
         return f"{settings.relay_url}/e/{public_id}#g={token}"
     return f"/g#g={token}"
@@ -69,6 +73,8 @@ def gallery_link(token: str, public_id: str | None = None, db: Session | None = 
     # against its own origin for "coming back later" -- the guest app's own
     # /e/<public_id> route (guest_form.html) detects a #g= fragment on arrival
     # and redirects straight to /g#g=<token> client side.
+    if settings.guest_path == "edge" and settings.edge_url:
+        return f"{settings.edge_url}/g#g={token}"
     if public_id and db is not None and network.get_network_mode(db) == "internet" and settings.relay_url:
         return f"{settings.relay_url}/e/{public_id}#g={token}"
     return _effective_base(db) + f"/g#g={token}"
