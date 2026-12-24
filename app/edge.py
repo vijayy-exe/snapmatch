@@ -39,6 +39,9 @@ log = logging.getLogger("snapmatch.edge")
 POLL_IDLE_SECONDS = 5.0       # no doorbell (WebSocket blocked): poll the edge this often
 DOORBELL_IDLE_SECONDS = 60.0  # doorbell up: one safety poll a minute
 RECONCILE_SECONDS = 20.0
+STATUS_SECONDS = 60.0
+FREE_REQUESTS_PER_DAY = 100_000
+PHOTO_FACTOR = 3.0  # all requests / requests the event itself counts; see docs/EDGE_PROGRESS.md
 INFO_EVERY_SECONDS = 600.0
 UPLOADS_PER_ROUND = 6
 OUTBOX_MAX_TRIES = 50
@@ -145,6 +148,23 @@ class LinkState:
     queue: int = 0
     held_elsewhere: list[int] = field(default_factory=list)
     jobs_done: int = 0
+    # Free plan: 100,000 Worker requests and 100,000 DO requests a day per Cloudflare account
+    # (docs/EDGE_PROGRESS.md). The event counts its own requests; photos opened go to the
+    # photo store and are estimated (PHOTO_FACTOR, measured in load run 3).
+    requests_today: int = 0
+    failed_jobs: int = 0
+
+
+def usage_words(state: LinkState) -> tuple[str, str]:
+    """('ok' | 'warn' | 'high', plain words) for the dashboard."""
+    estimate = int(state.requests_today * PHOTO_FACTOR)
+    share = estimate / FREE_REQUESTS_PER_DAY
+    words = f"About {estimate:,} of the {FREE_REQUESTS_PER_DAY:,} free requests used today ({share:.0%}). It resets at 05:30 IST."
+    if share >= 0.8:
+        return "high", words + " Nearly used up: new photos may stop opening until it resets."
+    if share >= 0.5:
+        return "warn", words + " Over half used."
+    return "ok", words
 
 
 class EdgeLink(threading.Thread):
@@ -162,6 +182,7 @@ class EdgeLink(threading.Thread):
         self._failures = 0
         self.parallel = max(1, pool.pool_sizes()[1])
         self.doorbells: dict[str, Doorbell] = {}
+        self._last_status: dict[int, float] = {}
         self._dirty: dict[int, set[int]] = {}   # event -> guests whose list changed by a job here
         self._dirty_lock = threading.Lock()
         self.use_doorbell = True
@@ -218,6 +239,14 @@ class EdgeLink(threading.Thread):
             busy |= self.take_job(event_id, public_id)
             busy |= self.send_outbox(event_id, public_id)
             now = time.time()
+            if now - self._last_status.get(event_id, 0) > STATUS_SECONDS:
+                self._last_status[event_id] = now
+                try:
+                    st = self.client.call("GET", public_id, "status")
+                    self.state.requests_today = int(st.get("usage", {}).get("requests_today") or 0)
+                    self.state.failed_jobs = len(st.get("failed") or [])
+                except EdgeError:
+                    pass
             # A full pass (every guest) is slow with hundreds of guests, so in a rush it runs
             # on the timer only; jobs reconcile just their own guests (take_job).
             rush = self.state.queue > 0

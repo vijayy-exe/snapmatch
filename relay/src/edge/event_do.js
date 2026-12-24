@@ -89,7 +89,7 @@ export class EventDO extends DurableObject {
   webSocketMessage() { /* the laptop only listens; its pings are auto-answered */ }
   webSocketClose(ws, code) { try { ws.close(code, "bye"); } catch (e) { /* already closed */ } }
   limits() { return { ...DEFAULT_LIMITS, ...(this.info()?.limits || {}) }; }
-  // Counters live in memory and are saved at most every 30 s: the free plan allows 100,000
+  // Counters live in memory and are saved at most every 2 minutes: the free plan allows 100,000
   // rows written a day per account, and one write per feed request would use most of it.
   // Per-minute counters stay in memory only.
   bump(key, now, n = 1) {
@@ -97,7 +97,7 @@ export class EventDO extends DurableObject {
     this.pending ||= new Map();
     const k = d + "|" + key;
     this.pending.set(k, (this.pending.get(k) || 0) + n);
-    if (now - (this.flushedAt || 0) > 30_000) this.flushUsage(now);
+    if (now - (this.flushedAt || 0) > 120_000) this.flushUsage(now);
   }
   flushUsage(now) {
     if (!this.pending) return;
@@ -140,6 +140,7 @@ export class EventDO extends DurableObject {
     const url = new URL(request.url);
     const now = Date.now();
     const path = url.pathname;
+    this.bump("d:req", now); // every request this event handles; photos are counted by the laptop
     try {
       if (path === "/info" && request.method === "GET") return this.getInfo(now);
       if (path === "/selfie" && request.method === "POST") return await this.selfie(request, now);
@@ -551,7 +552,7 @@ export class EventDO extends DurableObject {
     const failed = this.sql.exec("select id, reason, tries from jobs where state = 'failed' order by created desc limit 20").toArray()
       .map((r) => ({ id: r.id.slice(0, 6), reason: r.reason, tries: r.tries }));
     const photos = this.sql.exec("select count(*) as n, sum(thumb) as t, sum(web) as w from photos").toArray()[0];
-    return json({ jobs: counts, failed, photos, usage: { selfies_today: this.used("d:selfie", now), feed_today: this.used("d:feed", now) } });
+    return json({ jobs: counts, failed, photos, usage: { selfies_today: this.used("d:selfie", now), feed_today: this.used("d:feed", now), requests_today: this.used("d:req", now) } });
   }
 
   // ---------- clean-up: a selfie never waits more than 24 hours ----------

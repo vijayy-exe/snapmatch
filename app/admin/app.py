@@ -360,8 +360,10 @@ def edge_health() -> dict:
     if st.connected and time.time() - st.last_ok < 90:
         waiting = f" {st.queue} selfie(s) waiting." if st.queue else ""
         bell = "" if any(d.up for d in link.doorbells.values()) else " (checking every 5 s: the instant link is blocked here)"
-        return {"state": "online", "label": "Ready to scan", "url": settings.edge_url,
-                "help": f"Guests open the page online, whether or not this laptop is on.{waiting}{bell}"}
+        level, usage = edge.usage_words(st)
+        failed = f" {st.failed_jobs} selfie(s) could not be checked." if st.failed_jobs else ""
+        return {"state": "online", "label": "Ready to scan", "url": settings.edge_url, "usage": level,
+                "help": f"Guests open the page online, whether or not this laptop is on.{waiting}{bell}{failed} {usage}"}
     return {"state": "offline", "label": "Not ready", "url": settings.edge_url,
             "help": "This laptop cannot reach the guest page right now"
                     + (f" ({st.last_error})" if st.last_error else "")

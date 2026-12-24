@@ -17,3 +17,15 @@ def test_tunnel_links_unchanged(monkeypatch):
     monkeypatch.setattr(settings, "edge_url", "https://edge.example")
     monkeypatch.setattr(settings, "relay_url", "https://relay.example")
     assert links.guest_link("PID") == "https://relay.example/e/PID"
+
+
+def test_usage_warnings_at_half_and_80_percent():
+    from app import edge
+    st = edge.LinkState()
+    st.requests_today = int(10_000 / edge.PHOTO_FACTOR)
+    assert edge.usage_words(st)[0] == "ok"
+    st.requests_today = int(55_000 / edge.PHOTO_FACTOR)
+    assert edge.usage_words(st)[0] == "warn"
+    st.requests_today = int(85_000 / edge.PHOTO_FACTOR)
+    level, words = edge.usage_words(st)
+    assert level == "high" and "resets" in words
