@@ -3,8 +3,8 @@
     python -m app.tools.purge                       # list, deletes nothing
     python -m app.tools.purge --delete ID --yes     # delete that one expired event
 
-Nothing deletes events by itself unless SNAP_AUTO_PURGE=1 (see app/config.py). This is
-the organiser's way to do it on purpose, after a backup.
+Nothing deletes events by itself, and no setting can make it. This is the organiser's
+only way to do it, on purpose, after a backup.
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def main(argv=None) -> int:
         if not args.yes:
             print("Add --yes to delete it, photos and guests included. This cannot be undone.")
             return 1
-        removed = purge_expired(db, only_event_id=args.delete)
+        removed = purge_expired(db, only_event_id=args.delete, confirmed=True)
         print(f"deleted {removed} event")
         return 0
 

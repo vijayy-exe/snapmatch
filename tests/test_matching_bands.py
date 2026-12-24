@@ -249,7 +249,7 @@ def test_purge_removes_guest_vectors(db):
     event.created_at = utcnow() - timedelta(days=5)
     db.commit()
 
-    matching.purge_expired(db)
+    matching.purge_expired(db, only_event_id=event.id, confirmed=True)
 
     assert db.scalars(select(GuestVector).where(GuestVector.guest_id == guest_id)).all() == []
 

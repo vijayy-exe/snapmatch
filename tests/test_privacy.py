@@ -173,7 +173,7 @@ def test_retention_purge_removes_rows_and_files(db):
     event.created_at = utcnow() - timedelta(days=5)
     db.commit()
 
-    removed = matching.purge_expired(db)
+    removed = matching.purge_expired(db, only_event_id=event_id, confirmed=True)
     assert removed == 1
     db.expire_all()
     from app.db import Event

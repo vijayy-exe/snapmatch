@@ -531,16 +531,17 @@ def scan_watch_folders(db: Session) -> int:
     return imported
 
 
-def purge_expired(db: Session, only_event_id: int | None = None) -> int:
-    """Delete events past their retention period, with all photos, faces and guest data.
+def purge_expired(db: Session, only_event_id: int, *, confirmed: bool = False) -> int:
+    """Delete ONE expired event the organiser named, with all photos, faces and guest data.
 
-    Runs by itself only when SNAP_AUTO_PURGE=1; otherwise app.tools.purge calls it for one
-    event the organiser named."""
+    Never runs by itself (decided 24 Dec 2026): no start, restart or running app can delete
+    an event. Only app.tools.purge calls it, with the event id and --yes. There is no
+    "all expired events" mode and no setting that turns an automatic purge back on."""
+    if not confirmed:
+        raise PermissionError("deleting an event needs the organiser's confirmation")
     now = utcnow()
     removed = 0
-    query = select(Event)
-    if only_event_id is not None:
-        query = query.where(Event.id == only_event_id)
+    query = select(Event).where(Event.id == only_event_id)
     for event in db.scalars(query).all():
         if event.expires_at <= now:
             log.info("event %s is past its retention date, deleting it", event.id)
@@ -569,7 +570,6 @@ class Worker(threading.Thread):
     def __init__(self) -> None:
         super().__init__(name="snapmatch-worker")
         self._stop_event = threading.Event()
-        self._last_purge = 0.0
         self._watcher = threading.Thread(target=self._watch_folders, name="snapmatch-watch", daemon=True)
 
     def _watch_folders(self) -> None:
@@ -588,10 +588,6 @@ class Worker(threading.Thread):
         while not self._stop_event.is_set():
             try:
                 run_once()
-                if settings.auto_purge and time.time() - self._last_purge > 3600:
-                    with SessionLocal() as db:
-                        purge_expired(db)
-                    self._last_purge = time.time()
             except Exception:  # noqa: BLE001
                 log.exception("worker loop error")
             self._stop_event.wait(settings.worker_interval)
