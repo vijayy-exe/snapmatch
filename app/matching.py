@@ -421,6 +421,14 @@ _isolate_until = 0.0
 SET_ASIDE_AFTER = 2
 
 
+def _selfies_waiting() -> bool:
+    """Selfies queued on the edge (docs/20-edge.md); on the tunnel path selfies already
+    jump the queue through their own pool."""
+    from . import edge
+    link = edge.active()
+    return bool(link and link.state.queue > 0)
+
+
 def process_pending(db: Session, limit: int = 20) -> int:
     """Submits every pending photo to the pool *before* waiting on any of them, so a
     backlog is spread across all photo workers at once (docs/11 architecture rule 2) --
@@ -430,6 +438,8 @@ def process_pending(db: Session, limit: int = 20) -> int:
     global _isolate_until
     if time.time() < _isolate_until:
         limit = 1  # find which photo breaks the worker
+    elif _selfies_waiting():
+        limit = min(limit, 2)  # guests are waiting: leave most cores to their selfies
     photos = db.scalars(select(Photo).where(Photo.status == "pending", Photo.approval == "approved")
                         .order_by(Photo.id).limit(limit)).all()
     if not photos:

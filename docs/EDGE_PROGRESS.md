@@ -96,6 +96,13 @@ same time, all write savings deployed (load-300-run3-images-import.txt):
 - Cloudflare 05:51-06:06 UTC: Worker 17,256; DO 19,615; rows written 11,168 (was 49,090
   in run 1 with the same import); rows read 1.15M; DO active 95 s.
 
+Load run 4 (06:04 UTC), import slowed to 2 photos at a time while selfies wait (commit
+after de85da4): 150 guests over 150 s (same 1 guest/s rate, half the length, to stay under
+the day's rows-written allowance: 79,174 of 100,000 already used today), each opening 45
+photos, 50 photos importing: page p95 0.30 s, 150/150 matched, 0 errors, selfie result
+median 61 s, p95 76 s: PASS at this length. A full 5-minute rush with import at this
+setting is NOT proven (run it on a fresh day before 12 Jan, never on an event day).
+
 Requests per event (measured, run 3): about 58 Worker and 65 DO requests per guest visit
 with 45 photos opened. 300 guests once each = ~20,000 DO requests (20% of the free day).
 If every guest comes back twice more the same day: ~60,000 (60%). 500 guests x 3 visits:
