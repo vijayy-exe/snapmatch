@@ -29,7 +29,7 @@ from ..config import BASE_DIR, settings
 from ..db import (Event, Face, Guest, GuestVector, Match, Organiser, Photo, get_db, get_setting, init_db, new_token,
                   set_setting, utcnow)
 from ..matching import WRITE_LOCK, rematch_event
-from ..web import rate_limit, render
+from ..web import ADMIN_TITLE, rate_limit, render
 
 log = logging.getLogger("snapmatch.admin")
 
@@ -44,7 +44,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="SnapMatch admin", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title=ADMIN_TITLE, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, same_site="lax", max_age=14 * 24 * 3600)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 
@@ -112,7 +112,7 @@ def setup_profile_form(request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/setup/profile")
-async def setup_profile(request: Request, name: str = Form(...), accent_color: str = Form("#7A4E2D"),
+async def setup_profile(request: Request, name: str = Form(...), accent_color: str = Form("#6A1024"),
                         logo: UploadFile | None = File(None), db: Session = Depends(get_db)):
     organiser = get_organiser(db)
     if organiser and organiser.setup_complete:
@@ -124,7 +124,7 @@ async def setup_profile(request: Request, name: str = Form(...), accent_color: s
         except ValueError:
             return render(request, "setup_profile.html", 400, steps=WIZARD_STEPS, organiser=organiser,
                          error="That doesn't look like an image. Try a JPEG, PNG or WebP.")
-    accent = accent_color.strip()[:20] or "#7A4E2D"
+    accent = accent_color.strip()[:20] or "#6A1024"
     if organiser:
         organiser.name = name.strip()[:200] or "Organiser"
         organiser.default_accent_color = accent
@@ -274,7 +274,7 @@ def readiness(db: Session, event: Event, stats: dict) -> list[dict]:
     keep_days = (event.expires_at - utcnow()).days
     items = [
         ("Set the event date", "Event date is set", bool(event.event_date),
-         "Photos are deleted a set number of days after this date.", edit),
+         "Guests see it, and it sets how long photos are kept. Nothing is deleted without asking you.", edit),
         ("Add a privacy contact", "Privacy contact is filled in", bool(get_setting(db, "privacy_contact")),
          "Guests need someone to ask about their data. Add an email or phone number.", "/dashboard/settings#privacy"),
         ("Get this laptop online", "Guests can reach this laptop", link["state"] == "online" or (lan and bool(link["url"])),
@@ -557,7 +557,7 @@ EVENT_STATUSES = ("draft", "live", "closed", "archived")
 
 @app.post("/dashboard/events/{event_id}/settings")
 def update_settings(event_id: int, name: str = Form(...), event_date: str = Form(""),
-                    status: str = Form("draft"), subtitle: str = Form(""), accent_color: str = Form("#7A4E2D"),
+                    status: str = Form("draft"), subtitle: str = Form(""), accent_color: str = Form("#6A1024"),
                     welcome_line: str = Form(""), tamil_enabled: str = Form("off"),
                     show_branding_footer: str = Form("off"), delivery_email: str = Form("off"),
                     guest_zip_size: str = Form("web"), retention_days: int = Form(60),

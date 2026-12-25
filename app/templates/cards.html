@@ -1,3 +1,4 @@
+{% import "components/ui.html" as ui %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -20,7 +21,7 @@
     <h2>Scan, take a selfie, see your photos</h2>
     {% if event.tamil_enabled %}<p class="ta" lang="ta">ஸ்கேன், செல்ஃபி, உங்கள் படங்கள்</p>{% endif %}
     {% if event.pin_enabled %}<p class="pin">PIN <b>{{ event.guest_pin }}</b></p>{% endif %}
-    {% if event.show_branding_footer %}<p class="made">Made with SnapMatch</p>{% endif %}
+    {% if event.show_branding_footer %}<p class="made">{{ ui.logo() }}</p>{% endif %}
   </article>
   {% endfor %}
   <i class="cut v top"></i><i class="cut v bottom"></i><i class="cut h left"></i><i class="cut h right"></i><i class="cut v mid"></i><i class="cut h mid"></i>

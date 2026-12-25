@@ -57,6 +57,17 @@
   [consentBox, adultBox].forEach((el) => el.addEventListener("change", updateStart));
   pinInput?.addEventListener("input", updateStart);
   updateStart(); // the browser may have kept the ticks after Back
+  // A tap on the button before it is ready goes to what is still missing.
+  document.querySelector(".g1-cta").addEventListener("click", () => {
+    if (!startBtn.disabled) return;
+    const consent = document.querySelector(".g1-consent");
+    const todo = consentBox.checked && adultBox.checked && pinInput ? pinInput : consent;
+    todo.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (todo === pinInput) { pinInput.focus({ preventScroll: true }); return; }
+    consent.classList.remove("nudge");
+    void consent.offsetWidth; // restart the highlight
+    consent.classList.add("nudge");
+  });
 
   // ---------- G2: selfie ----------
   // Several frames a third of a second apart, averaged on the laptop, make the match far less

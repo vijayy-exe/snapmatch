@@ -7,16 +7,15 @@
 {% block header %}{% endblock %}
 
 {% block head %}
-<link rel="preload" href="/static/fonts/fraunces-500italic-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/bodoni-500italic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/css/guest.css">
 {% endblock %}
 
 {% block content %}
 <div id="stepWelcome" class="g1">
   <section class="g1-hero {{ 'has-cover' if event.cover_photo else 'plain' }}">
-    {% if event.cover_photo %}<img class="photo" src="/g-asset/{{ event.public_id }}/cover" alt="" fetchpriority="high">{% endif %}
     <div class="g1-top">
-      {% if event.logo %}<img class="g1-logo" src="/g-asset/{{ event.public_id }}/logo" alt="{{ organiser_name }}">{% endif %}
+      {% if event.logo %}<img class="g1-logo" src="/g-asset/{{ event.public_id }}/logo" alt="{{ organiser_name }}">{% else %}{{ ui.logo() }}{% endif %}
       {% if event.tamil_enabled %}
       <div class="lang-toggle" role="group" aria-label="Language">
         <button type="button" data-lang="en" lang="en" class="active" aria-pressed="true">English</button>
@@ -24,6 +23,8 @@
       </div>
       {% endif %}
     </div>
+    {% if event.cover_photo %}<div class="cameo"><img src="/g-asset/{{ event.public_id }}/cover" alt="" fetchpriority="high"></div>
+    {% else %}<div class="g1-crest">{{ ui.crest(event.name) }}</div>{% endif %}
     <h1 class="display g1-title">{{ event.name }}</h1>
     {% if event.subtitle %}<p class="g1-subtitle">{{ event.subtitle }}</p>{% endif %}
   </section>
@@ -53,9 +54,9 @@
       {% endif %}
 
       <ol class="g1-steps">
-        <li>{{ ui.icon("camera") }}{{ tr("g1_feature_1") }}</li>
-        <li>{{ ui.icon("users") }}{{ tr("g1_feature_2") }}</li>
-        <li>{{ ui.icon("image") }}{{ tr("g1_feature_3") }}</li>
+        <li>{{ tr("g1_feature_1") }}</li>
+        <li>{{ tr("g1_feature_2") }}</li>
+        <li>{{ tr("g1_feature_3") }}</li>
       </ol>
 
       <section class="g1-privacy">
@@ -88,7 +89,7 @@
       </div>
     {% endif %}
     </div>
-    <footer class="site-footer"><a href="/privacy" data-i18n="privacy">{{ en.privacy }}</a>{% if event.show_branding_footer %}<span data-i18n="made_with">{{ en.made_with }}</span>{% endif %}</footer>
+    <footer class="site-footer"><a href="/privacy" data-i18n="privacy">{{ en.privacy }}</a>{% if event.show_branding_footer %}<span>{{ ui.mark() }}<span data-i18n="made_with">{{ en.made_with }}</span></span>{% endif %}</footer>
   </div>
 </div>
 
@@ -125,7 +126,7 @@
 </section>
 
 <section id="stepFinding" class="g2 g3 ink" hidden>
-  <div class="g3-ring"><img id="findingSelfie" alt=""></div>
+  <div class="g3-ring" aria-hidden="true"><img id="findingSelfie" alt=""><i></i></div>
   <p id="findingText" class="g3-text" role="status"></p>
 </section>
 {% endif %}

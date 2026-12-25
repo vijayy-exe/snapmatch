@@ -2,6 +2,14 @@
 
 Goal: calm, premium, photo first. The photos are the product, so the interface stays quiet: warm neutrals, one accent colour per event, generous space, no gradients or decoration.
 
+## Direction since 25 December 2026 (wins over anything older below)
+- **Logo**: two portrait ovals ("cameos") and the filled shape where they meet, which is the match. `ui.mark()` is the mark, `ui.logo()` the mark with the name as outlines. Files for other uses: `app/static/brand/`.
+- **The same two ovals everywhere**: the cover photo is a cameo inside them, an event with no cover gets its initials in them (`ui.crest(name)`: "Asha and Rohan" is A and R, one letter in one oval otherwise), and they move together while a selfie is being matched.
+- **Type**: Bodoni Moda 500 for names, titles and numbers (italic for the event's name), Jost 400/500 for everything else, Noto Sans Tamil. All self-hosted, SIL OFL.
+- **Colour**: claret `--house` #6A1024 is SnapMatch's own: the organiser's top bar, log in, set-up. White pages, near-black text. An event's accent fills whole areas on the guest side: welcome, top of the gallery, poster, guest code panel. `accent_pair` (app/web.py) gives a colour with the text colour that reads on it.
+- **Shape**: square corners (`--r-md` 2px), hairlines, no gradients and no blur. Photos have no corners rounded.
+- **Forms and referrers**: admin pages must send `referrer: same-origin`. `no-referrer` makes browsers send `Origin: null` and the admin app then refuses its own forms (tests/test_admin_playwright.py).
+
 ## Principles
 1. **Photos lead.** Chrome (headers, buttons) is small and neutral. Photos are large and edge to edge on phones.
 2. **One action per screen** in the guest flow. The next step is always the big button at the bottom, in thumb reach.

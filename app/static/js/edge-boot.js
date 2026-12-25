@@ -39,6 +39,16 @@
     document.title = info.name || document.title;
     const title = document.querySelector(".g1-title");
     if (title) title.textContent = info.name || "";
+    // The crest: the same rule as app/web.py initials(), "Priya and Arjun" is P and A.
+    const crest = document.querySelector(".crest");
+    const words = (info.name || "").replace(/&/g, " and ").split(/\s+/).filter(Boolean);
+    if (crest && words.length) {
+      const first = (w) => (Array.from(w)[0] || "").toUpperCase();
+      const at = words.findIndex((w, i) => i > 0 && i < words.length - 1 && /^(and|weds)$/i.test(w));
+      const text = crest.querySelectorAll("text");
+      if (at > 0) { text[0].textContent = first(words[at - 1]); text[1].textContent = first(words[at + 1]); }
+      else { crest.classList.add("single"); text[2].textContent = first(words[0]); }
+    }
     if (info.subtitle && title && !document.querySelector(".g1-subtitle")) {
       const p = document.createElement("p");
       p.className = "g1-subtitle";

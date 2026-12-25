@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% import "components/ui.html" as ui %}
 {% block title %}Welcome{% endblock %}
-{% block mainclass %}page-focus{% endblock %}
+{% block mainclass %}page-focus page-split{% endblock %}
 {% block footer %}{% endblock %}
 {% block content %}
+<div class="split-art" aria-hidden="true">{{ ui.mark() }}</div>
+<div class="split-form">
 {{ ui.stepper(steps, 0) }}
 <h1 class="display">Every guest gets their own photos</h1>
 <p class="lead">Guests scan a code, take a selfie, and see the photos they are in. New ones arrive while the party is still going.</p>
@@ -13,4 +15,5 @@
   <li>{{ ui.icon("check") }}<span>Setting up takes about two minutes</span></li>
 </ul>
 {{ ui.button("Get started", href="/setup/profile", full=true, size="lg") }}
+</div>
 {% endblock %}

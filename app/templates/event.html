@@ -46,7 +46,7 @@
   </div>
 
   <aside>
-    <h2>Guest code</h2>
+    <h2{% if not (network_mode == "lan" and wifi_ssid) %} class="visually-hidden"{% endif %}>Guest code</h2>
     {% if network_mode == "lan" and wifi_ssid %}
     <p class="text-small text-muted">Guests scan the first code to join {{ wifi_ssid }}, then the second one.</p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)">
@@ -55,7 +55,10 @@
     </div>
     {% else %}
     {% if network_mode == "lan" %}{{ ui.banner("Add the Wi-Fi name and password in Settings, so guests can join it by scanning too.", "warning") }}{% endif %}
-    <img class="qr" src="{{ base }}/qr.png" alt="QR code for guests">
+    <div class="code-plate" style="{{ event.accent_color|accent_pair }}">
+      <p class="h2">Scan to join</p>
+      <img class="qr" src="{{ base }}/qr.png" alt="QR code for guests">
+    </div>
     {% endif %}
     <p class="text-small" style="margin:var(--s4) 0 var(--s3)">{{ ui.status_dot(link.state, {"online": "Ready to scan", "starting": "Connecting, ready in about 5 minutes", "offline": "Not reachable right now", "local": "Works on this Wi-Fi only"}[link.state]) }}</p>{% if link.help and link.state != "online" %}<span class="text-small text-muted" style="display:block">{{ link.help }}</span>{% endif %}
     <div class="copy-line"><code id="guestUrl">{{ guest_url }}</code><button type="button" class="btn btn-ghost btn-icon" data-copy="guestUrl" aria-label="Copy the guest link" title="Copy">{{ ui.icon("copy") }}</button></div>

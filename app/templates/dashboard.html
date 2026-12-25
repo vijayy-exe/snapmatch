@@ -9,7 +9,7 @@
     <span class="help">Guests see this first. You can change it later.</span></div>
   <div class="field"><label for="{{ id }}Date">Date</label>
     <input type="date" id="{{ id }}Date" name="event_date">
-    <span class="help">Photos are deleted a set number of days after this date.</span></div>
+    <span class="help">The day of the event. You can change it later.</span></div>
   {{ ui.button("Create event", type="submit", size="lg", full=true) }}
 </form>
 {% endmacro %}
@@ -39,8 +39,8 @@
 <div class="event-grid">
   {% for e, s in events %}
   <a class="event-card" href="/dashboard/events/{{ e.id }}">
-    <div class="event-cover{{ '' if e.cover_photo else ' plain' }}" style="--event-accent:{{ e.accent_color }}">
-      {% if e.cover_photo %}<img src="/dashboard/events/{{ e.id }}/branding/cover" alt="">{% else %}<span class="initials" aria-hidden="true">{{ e.name|initials }}</span>{% endif %}
+    <div class="event-cover{{ '' if e.cover_photo else ' plain' }}" style="{{ e.accent_color|accent_pair }}">
+      {% if e.cover_photo %}<img src="/dashboard/events/{{ e.id }}/branding/cover" alt="">{% else %}{{ ui.crest(e.name) }}{% endif %}
       {{ ui.status_badge(e.status) }}
     </div>
     <h2>{{ e.name }}</h2>

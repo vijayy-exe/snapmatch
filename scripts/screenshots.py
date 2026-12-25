@@ -63,7 +63,8 @@ def seed(pictures: list[bytes]) -> dict:
                       event_date=event_day(3), status="live", tamil_enabled=True, guest_uploads=True, delivery_email=True,
                       pin_enabled=False)
         plain = Event(name="Meera turns sixty", accent_color="#1F6F78", event_date=event_day(40))
-        old = Event(name="Office family day", accent_color="#2F6B4F", event_date=event_day(-9), status="closed")
+        old = Event(name="Office family day", accent_color="#2F6B4F", event_date=event_day(-9), status="closed",
+                    guests_open=False)
         db.add_all([event, plain, old])
         db.commit()
         storage.save_branding_image(event.id, "cover", pictures[0])

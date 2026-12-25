@@ -45,8 +45,8 @@ DEV_ONLY = {
 VENDORED_STATIC_LICENSES = [
     ("htmx (vendored JS)", STATIC_VENDOR_DIR / "vendor" / "htmx-LICENSE.txt"),
     ("Lucide icons (vendored SVG)", STATIC_VENDOR_DIR / "icons-LICENSE.txt"),
-    ("Inter font", STATIC_VENDOR_DIR / "fonts" / "OFL-inter.txt"),
-    ("Fraunces font", STATIC_VENDOR_DIR / "fonts" / "OFL-fraunces.txt"),
+    ("Jost font", STATIC_VENDOR_DIR / "fonts" / "OFL-jost.txt"),
+    ("Bodoni Moda font", STATIC_VENDOR_DIR / "fonts" / "OFL-bodonimoda.txt"),
     ("Noto Sans Tamil font", STATIC_VENDOR_DIR / "fonts" / "OFL-notosanstamil.txt"),
 ]
 

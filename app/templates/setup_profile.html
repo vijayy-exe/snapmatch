@@ -9,7 +9,7 @@
 <p class="lead" style="margin-bottom:var(--s5)">Guests see this on the welcome page. You can change it later.</p>
 <form method="post" action="/setup/profile" enctype="multipart/form-data">
   {{ ui.text_field("name", "Your name or studio", value=organiser.name if organiser else "", placeholder="Priya Photography", required=true) }}
-  {{ ui.accent_picker("accent_color", organiser.default_accent_color if organiser else "#7A4E2D") }}
+  {{ ui.accent_picker("accent_color", organiser.default_accent_color if organiser else "#6A1024") }}
   <div class="field"><label for="logoFile">Logo (optional)</label>
     <input type="file" id="logoFile" name="logo" accept="image/jpeg,image/png,image/webp">
     <span class="help">Used on new events. Each event can have its own.</span></div>

@@ -107,9 +107,9 @@ def unsubscribe_url(guest_id: int) -> str:
 def _wrap_html(event: Event, body_html: str, guest_id: int) -> str:
     tokens = accent_tokens(event.accent_color)
     return f"""<div style="font-family:-apple-system,system-ui,sans-serif;max-width:480px;margin:0 auto">
-  <div style="height:8px;background:{tokens.accent};border-radius:4px 4px 0 0"></div>
-  <div style="padding:24px;border:1px solid #E4DFD8;border-top:none;border-radius:0 0 8px 8px">
-    <h1 style="font-size:18px;margin:0 0 4px">{event.name}</h1>
+  <div style="height:8px;background:{tokens.accent};"></div>
+  <div style="padding:24px;border:1px solid #DDD7D9;border-top:none">
+    <h1 style="font:italic 500 28px/1.15 'Bodoni 72',Didot,Georgia,serif;margin:0 0 12px">{event.name}</h1>
     {body_html}
   </div>
   <p style="color:#999;font-size:11px;text-align:center;margin-top:16px">
@@ -122,7 +122,7 @@ def _wrap_html(event: Event, body_html: str, guest_id: int) -> str:
 def _button_html(url: str, label: str, event: Event) -> str:
     tokens = accent_tokens(event.accent_color)
     return (f'<p><a href="{url}" style="background:{tokens.accent};color:{tokens.on_accent};'
-           f'padding:10px 20px;border-radius:8px;text-decoration:none;display:inline-block">{label}</a></p>')
+           f'padding:13px 26px;text-decoration:none;display:inline-block">{label}</a></p>')
 
 
 def send_confirm(db: Session, guest: Guest, matches_count: int) -> bool:

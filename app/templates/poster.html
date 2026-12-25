@@ -14,19 +14,20 @@
 <div class="tools"><button type="button" onclick="window.print()">Print</button><span>A4, one page. In the print window, turn on "Print backgrounds" and turn off headers and footers.</span></div>
 <article class="poster{{ '' if event.cover_photo else ' plain' }}">
   <header>
-    {% if event.cover_photo %}<img class="cover" src="/dashboard/events/{{ event.id }}/branding/cover" alt="">{% endif %}
     {% if event.logo %}<img class="logo" src="/dashboard/events/{{ event.id }}/branding/logo" alt="">{% endif %}
+    {% if event.cover_photo %}<div class="cameo"><img src="/dashboard/events/{{ event.id }}/branding/cover" alt=""></div>
+    {% else %}<div class="poster-crest">{{ ui.crest(event.name) }}</div>{% endif %}
     <h1{% if event.name|length > 26 %} class="long"{% endif %}>{{ event.name }}</h1>
     {% if event.subtitle %}<p>{{ event.subtitle }}</p>{% endif %}
   </header>
   <section>
+    <img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code">
     <h2>Scan, take a selfie, see your photos</h2>
     {% if event.tamil_enabled %}<p class="ta" lang="ta">ஸ்கேன் செய்யுங்கள், செல்ஃபி எடுங்கள், உங்கள் படங்களைப் பாருங்கள்</p>{% endif %}
-    <img class="qr" src="/dashboard/events/{{ event.id }}/qr.png" alt="QR code">
     <p class="how">Point your phone's camera at the code. No app needed.</p>
     <p class="url">{{ guest_url|replace("https://", "")|replace("http://", "") }}</p>
   </section>
-  <footer>{% if event.show_branding_footer %}Made with SnapMatch{% endif %}</footer>
+  <footer>{% if event.show_branding_footer %}{{ ui.logo() }}{% endif %}</footer>
 </article>
 </body>
 </html>

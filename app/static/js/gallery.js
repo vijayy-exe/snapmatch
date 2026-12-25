@@ -262,6 +262,7 @@
     mineGrid.hidden = !onMine;
     drawn = Math.max(BATCH, Math.min(drawn, shown.length));
     grid.replaceChildren(...shown.slice(0, drawn).map(tileFor));
+    leadPhoto();
     watchEnd();
 
     const total = photos.size + waiting.length;
@@ -278,6 +279,18 @@
     if (!viewer.hidden) syncViewer();
   }
   const loadedOnce = () => loaded || cursor > 0 || !!info.public_id;
+
+  // On a phone the newest photo opens the album at full width, where a 400 px thumbnail looks
+  // soft. The thumbnail shows first; the larger picture replaces it only once it has arrived.
+  function leadPhoto() {
+    const item = shown[0];
+    const el = item && tiles.get(item.id);
+    if (!el || el.dataset.lead || !matchMedia("(max-width: 699px)").matches) return;
+    el.dataset.lead = "1";
+    const big = new Image();
+    big.onload = () => { const img = el.querySelector("img"); if (img && photos.has(item.id)) img.src = big.src; };
+    big.src = item.web;
+  }
 
   function tileFor(item, index) {
     let el = tiles.get(item.id);
@@ -1015,6 +1028,7 @@
     $("helpFindBanner").hidden = true;
     ask.hidden = true;
     if (loaded) root.hidden = false; else skeleton.hidden = false;
+    window.scrollTo(0, 0); // the questions were a long page: open the gallery at its title
     refresh(true);
   }
   $("candidatesSkipBtn").addEventListener("click", finishAsking);

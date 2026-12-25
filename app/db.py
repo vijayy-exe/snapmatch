@@ -39,7 +39,7 @@ class Organiser(Base):
     # "Studio defaults" (docs/13 O1 step 2): the accent a newly created event starts
     # with. The matching logo default is a file, not a column -- see
     # app/storage.py organiser_logo_path().
-    default_accent_color: Mapped[str] = mapped_column(String(20), default="#7A4E2D")
+    default_accent_color: Mapped[str] = mapped_column(String(20), default="#6A1024")
     # False only while docs/13 O1's first-run wizard is still in progress. True by
     # default so every test/tool that builds an Organiser directly (not through the
     # wizard route) gets a profile that behaves as already set up.
@@ -72,7 +72,7 @@ class Event(Base):
     guest_pin: Mapped[str] = mapped_column(String(10), default="")
     # Branding (docs/12-design-system.md "Branding and white label")
     subtitle: Mapped[str] = mapped_column(String(300), default="")
-    accent_color: Mapped[str] = mapped_column(String(20), default="#7A4E2D")
+    accent_color: Mapped[str] = mapped_column(String(20), default="#6A1024")
     cover_photo: Mapped[str] = mapped_column(String(300), default="")  # storage key, empty = none
     logo: Mapped[str] = mapped_column(String(300), default="")  # storage key, empty = none
     welcome_line: Mapped[str] = mapped_column(Text, default="Take a selfie to see every photo you are in.")

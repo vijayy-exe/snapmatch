@@ -42,14 +42,14 @@ _PAGE = """<!doctype html>
 <meta http-equiv="refresh" content="1">
 <title>Starting SnapMatch</title>
 <style>
-  body {{ display: grid; place-items: center; min-height: 100vh; margin: 0; background: #FAF8F4; color: #1E1B18;
+  body {{ display: grid; place-items: center; min-height: 100vh; margin: 0; background: #FFFFFF; color: #1A1416;
          font: 16px/1.5 -apple-system, "Segoe UI", sans-serif; }}
   main {{ width: min(400px, 86vw); }}
-  h1 {{ margin: 0 0 28px; font: 500 34px/1.15 Georgia, "Times New Roman", serif; letter-spacing: -0.01em; }}
-  .bar {{ height: 4px; border-radius: 4px; background: rgb(122 78 45 / 0.18); overflow: hidden; }}
-  .fill {{ width: {pct}%; height: 100%; border-radius: 4px; background: #7A4E2D; }}
+  h1 {{ margin: 0 0 28px; font: 500 38px/1.1 "Bodoni 72", Didot, Georgia, "Times New Roman", serif; letter-spacing: -0.01em; }}
+  .bar {{ height: 4px; background: rgb(106 16 36 / 0.16); overflow: hidden; }}
+  .fill {{ width: {pct}%; height: 100%; border-radius: 4px; background: #6A1024; }}
   p {{ display: flex; justify-content: space-between; margin: 14px 0 0; color: #6B635A; font-size: 15px; }}
-  @media (prefers-color-scheme: dark) {{ body {{ background: #12110F; color: #F4F0EA; }} .fill {{ background: #D9B08C; }} p {{ color: #B0A89E; }} }}
+  @media (prefers-color-scheme: dark) {{ body {{ background: #120E10; color: #F4F0EA; }} .fill {{ background: #F5F1F2; }} p {{ color: #B0A89E; }} }}
 </style>
 </head><body>
 <main>

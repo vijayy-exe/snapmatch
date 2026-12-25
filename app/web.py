@@ -11,6 +11,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from app.color import accent_tokens
 from . import lifecycle
 from .config import BASE_DIR, settings
 
@@ -55,7 +56,16 @@ def initials(name: str) -> str:
     return words[0][0].upper() if words else ""
 
 
-templates.env.filters.update(nice_date=nice_date, nice_time=nice_time, initials=initials)
+def accent_pair(color: str) -> str:
+    """An event's colour and the text colour that reads on it, as CSS for a style attribute."""
+    try:
+        pair = accent_tokens(color)
+    except ValueError:
+        pair = accent_tokens("#6A1024")
+    return f"--plate:{pair.accent};--on-plate:{pair.on_accent}"
+
+
+templates.env.filters.update(nice_date=nice_date, nice_time=nice_time, initials=initials, accent_pair=accent_pair)
 
 _ICON_SPRITE_PATH = BASE_DIR / "app" / "static" / "icons.svg"
 
@@ -72,6 +82,9 @@ def _icon_sprite() -> str:
         return ""
 
 
+ADMIN_TITLE = "SnapMatch admin"
+
+
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
     ctx.setdefault("icon_sprite", _icon_sprite())
     # Only the packaged launcher (app.launcher) registers a stop handler; dev mode
@@ -81,6 +94,10 @@ def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRe
     # The guest app as this laptop reaches it, for the organiser's own previews. The public
     # address may be down, or go through the relay.
     ctx.setdefault("guest_local", f"http://127.0.0.1:{settings.guest_port}")
+    # "no-referrer" also makes browsers send "Origin: null" with every plain form, which the
+    # admin app refuses as another website's (found 25 Dec 2026: no event could be created).
+    # Guest pages keep it: their addresses must never travel to another site.
+    ctx.setdefault("referrer_policy", "same-origin" if request.app.title == ADMIN_TITLE else "no-referrer")
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
 

@@ -1,46 +1,58 @@
 /* Poster and table cards (O8). Millimetres and points: these are paper, not screens. */
 * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; background: #E9E4DC; color: #1E1B18; font-family: var(--font-ui); }
+body { margin: 0; background: #E7E2E4; color: #1A1416; font-family: var(--font-ui); }
 img { display: block; }
 h1, h2, p { margin: 0; }
 h1, h2 { font-family: var(--font-display); font-weight: 500; text-wrap: balance; }
 .ta { font-family: var(--font-tamil); line-height: 1.5; }
-.tools { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 16px; font-size: 15px; color: #5A524A; }
-.tools button { min-height: 44px; padding: 0 22px; border: 0; border-radius: 10px; background: #1E1B18; color: #fff; font: 600 15px var(--font-ui); cursor: pointer; }
+.tools { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 16px; font-size: 15px; color: #655B5F; }
+.tools button { min-height: 44px; padding: 0 22px; border: 0; background: #6A1024; color: #fff; font: 500 15px var(--font-ui); cursor: pointer; }
 
 .framed .tools { display: none; } /* the small preview on the share page */
 
-.poster { position: relative; display: flex; flex-direction: column; width: 210mm; height: 297mm; margin: 0 auto 24px; background: #FFFDFA; overflow: hidden; text-align: center; }
-.poster header { position: relative; flex: none; display: flex; flex-direction: column; justify-content: flex-end; height: 132mm; padding: 0 16mm 12mm; color: #FFFBF5; isolation: isolate; }
-.poster .cover { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; }
-.poster:not(.plain) header::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(12 9 7 / 0.8), rgb(12 9 7 / 0.2) 48%, rgb(12 9 7 / 0) 70%); }
-.poster.plain header { height: 104mm; justify-content: center; padding: 0 24mm; background: var(--accent); color: var(--on-accent); }
-.poster.plain header::before { content: ""; position: absolute; inset: 8mm; border: 0.3mm solid currentColor; outline: 0.3mm solid currentColor; outline-offset: -1.8mm; opacity: 0.5; }
-.poster .logo { position: absolute; top: 10mm; left: 10mm; height: 14mm; max-width: 50mm; padding: 2mm 3mm; object-fit: contain; background: #fff; border-radius: 2mm; }
-.poster h1 { font-size: 54pt; line-height: 1.04; font-style: italic; letter-spacing: -0.015em; }
-.poster h1.long { font-size: 40pt; }
-.poster header p { margin-top: 4mm; font-size: 14pt; }
-.poster section { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6mm 18mm 0; }
-.poster h2 { font-size: 25pt; line-height: 1.2; }
-.poster .ta { margin-top: 2.5mm; font-size: 12pt; text-wrap: balance; }
-.poster .qr { width: 78mm; height: 78mm; margin: 6mm 0 4mm; }
-.poster .how { font-size: 13pt; }
-.poster .url { margin-top: 2mm; font-size: 10pt; color: #6B635A; overflow-wrap: anywhere; }
-.poster footer { flex: none; height: 13mm; font-size: 8.5pt; color: #7A7168; }
+/* The poster is the event's own colour to every edge, with the code on a white plate: it has to
+   be seen across a hall, and the code has to scan in dim light. */
+.mark, .logo-word, .crest { display: block; }
+.logo { display: inline-flex; align-items: center; gap: 0.55em; }
+.logo .mark { height: 1.6em; width: auto; }
+.logo-word { height: 1.7em; width: auto; }
+.crest { width: 100%; height: auto; }
+.crest text { font-family: var(--font-display), var(--font-tamil); font-weight: 500; font-size: 50px; fill: currentColor; }
+.crest-one text { font-size: 58px; }
+.crest-one, .crest.single .crest-two { display: none; }
+.crest.single .crest-one { display: inline; }
+.poster { position: relative; display: flex; flex-direction: column; width: 210mm; height: 297mm; margin: 0 auto 24px; background: var(--accent); color: var(--on-accent); overflow: hidden; text-align: center; }
+.poster header { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14mm 16mm 0; }
+.poster .cameo { position: relative; flex: none; width: 72mm; height: 96mm; margin-bottom: 9mm; }
+.poster .cameo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; border-radius: 50%; }
+.poster .cameo::before, .poster .cameo::after { content: ""; position: absolute; inset: -3.5mm; border: 0.5mm solid currentColor; border-radius: 50%; transform: translateX(-10mm); }
+.poster .cameo::after { transform: translateX(10mm); }
+.poster-crest { flex: none; width: 112mm; margin-bottom: 9mm; }
+.poster .logo img, .poster img.logo { position: absolute; top: 10mm; left: 10mm; height: 14mm; max-width: 50mm; padding: 2mm 3mm; object-fit: contain; background: #fff; }
+.poster h1 { font-size: 64pt; line-height: 1; font-style: italic; letter-spacing: -0.01em; }
+.poster h1.long { font-size: 44pt; }
+.poster header p { margin-top: 4mm; font-size: 16pt; }
+.poster section { flex: none; display: grid; grid-template-columns: 82mm 1fr; column-gap: 11mm; align-items: center; margin: 11mm 14mm 0; padding: 9mm; background: #fff; color: #1A1416; text-align: left; }
+.poster .qr { grid-row: 1 / span 5; width: 82mm; height: 82mm; }
+.poster h2 { align-self: end; font-size: 27pt; line-height: 1.08; }
+.poster .ta { margin-top: 3mm; font-size: 12pt; }
+.poster .how { margin-top: 4mm; font-size: 13pt; line-height: 1.35; }
+.poster .url { align-self: start; margin-top: 3mm; font-size: 9.5pt; color: #655B5F; overflow-wrap: anywhere; }
+.poster footer { flex: none; display: flex; align-items: center; justify-content: center; height: 20mm; font-size: 11pt; }
 
-.sheet { position: relative; display: grid; grid-template: 1fr 1fr / 1fr 1fr; width: 210mm; height: 297mm; margin: 0 auto 24px; background: #FFFDFA; }
+.sheet { position: relative; display: grid; grid-template: 1fr 1fr / 1fr 1fr; width: 210mm; height: 297mm; margin: 0 auto 24px; background: #fff; }
 .card { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 11mm 10mm 12mm; overflow: hidden; text-align: center; }
-.card::before { content: ""; position: absolute; inset: 6mm; border: 0.25mm solid var(--accent); opacity: 0.55; }
-.card h1 { font-size: 21pt; line-height: 1.1; font-style: italic; color: var(--accent); }
-.card h1.long { font-size: 16pt; }
-.card .sub { margin-top: 1.5mm; font-size: 9pt; color: #6B635A; }
+.card::before { content: ""; position: absolute; inset: 6mm; border: 0.5mm solid var(--accent); outline: 0.2mm solid var(--accent); outline-offset: -1.6mm; }
+.card h1 { font-size: 25pt; line-height: 1.1; font-style: italic; color: var(--accent); }
+.card h1.long { font-size: 17pt; }
+.card .sub { margin-top: 1.5mm; font-size: 9pt; color: #655B5F; }
 .card .qr { width: 58mm; height: 58mm; margin: 4mm 0 3mm; }
-.card h2 { max-width: 70mm; font-size: 13pt; line-height: 1.25; }
+.card h2 { max-width: 70mm; font-size: 14pt; line-height: 1.25; }
 .card .ta { margin-top: 1mm; font-size: 9pt; }
 .card .pin { margin-top: 3mm; font-size: 10pt; }
 .card .pin b { margin-left: 1mm; font-size: 15pt; letter-spacing: 0.12em; }
-.card .made { position: absolute; bottom: 8mm; font-size: 6.5pt; color: #7A7168; }
-.cut { position: absolute; background: #1E1B18; }
+.card .made { position: absolute; bottom: 9mm; font-size: 6.5pt; color: var(--accent); }
+.cut { position: absolute; background: #1A1416; }
 .cut.v { left: 50%; width: 0.2mm; height: 5mm; margin-left: -0.1mm; }
 .cut.h { top: 50%; height: 0.2mm; width: 5mm; margin-top: -0.1mm; }
 .cut.top { top: 0; } .cut.bottom { bottom: 0; } .cut.left { left: 0; } .cut.right { right: 0; }
