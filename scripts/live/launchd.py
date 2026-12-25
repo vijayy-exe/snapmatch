@@ -26,7 +26,24 @@ AGENTS = HOME / "Library" / "LaunchAgents"
 LOGS = HOME / "Library" / "Logs" / "SnapMatch"
 DATA = Path(os.environ.get("SNAP_DATA_DIR", HOME / "Library" / "Application Support" / "SnapMatch"))
 PY = str(LIVE / ".venv" / "bin" / "python")
-GUEST_PORT = os.environ.get("SNAP_GUEST_PORT", "8000")
+
+
+def setting(name: str, default: str) -> str:
+    """A setting the way the live app itself sees it: the environment, then the live .env."""
+    if os.environ.get(name):
+        return os.environ[name]
+    try:
+        for line in (LIVE / ".env").read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == name and value.strip():
+                return value.strip().strip("\"'")
+    except OSError:
+        pass
+    return default
+
+
+GUEST_PORT = setting("SNAP_GUEST_PORT", "8000")
+ADMIN_PORT = setting("SNAP_ADMIN_PORT", "8001")
 
 PREFIX = "com.snapmatch."
 

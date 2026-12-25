@@ -34,8 +34,8 @@ DATA = launchd.DATA
 DB = DATA / "snapmatch.db"
 BACKUPS = Path(os.environ.get("SNAP_BACKUP_DIR", HOME / "SnapMatchBackups"))
 RELAY = os.environ.get("SNAP_RELAY_URL", "https://snapmatch-relay.vijay-snapmatch.workers.dev")
-GUEST = "http://127.0.0.1:8000"
-ADMIN = "http://127.0.0.1:8001"
+GUEST = f"http://127.0.0.1:{launchd.GUEST_PORT}"
+ADMIN = f"http://127.0.0.1:{launchd.ADMIN_PORT}"
 BACKUP_MAX_AGE_H = 24
 MIN_FREE_GB = 10          # below this: not ready (imports stop at 5 GB)
 COMFORT_FREE_GB = 20      # below this: a warning, guests are not affected yet
@@ -156,10 +156,13 @@ def check_processes() -> bool:
                             capture_output=True, text=True).returncode == 0
     ok &= check(loaded, "automatic backup every 6 hours is set up", "run scripts/live/start.sh")
     st, body = get(GUEST + "/healthz")
-    ok &= check(st == 200, "guest app answers on 127.0.0.1:8000",
-                "wait a minute (it restarts by itself), then see ~/Library/Logs/SnapMatch/app.log")
+    fix = "wait a minute (it restarts by itself), then see ~/Library/Logs/SnapMatch/app.log"
+    if st and st != 200:
+        fix = (f"another program is using port {launchd.GUEST_PORT}. Close it, or set another "
+               "SNAP_GUEST_PORT in .env and run scripts/live/deploy.sh and start.sh")
+    ok &= check(st == 200, f"guest app answers on 127.0.0.1:{launchd.GUEST_PORT}", fix)
     st, _ = get(ADMIN + "/dashboard")
-    ok &= check(st in (200, 303), "organiser dashboard answers on 127.0.0.1:8001", "see app.log")
+    ok &= check(st in (200, 303), f"organiser dashboard answers on 127.0.0.1:{launchd.ADMIN_PORT}", "see app.log")
     return ok
 
 
